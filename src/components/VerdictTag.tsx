@@ -1,4 +1,5 @@
 import { useStore } from '../lib/store';
+import { energyLabel } from '../lib/energy';
 
 const VERDICT_META = {
   wear_it: { label: 'Wear it', glyph: '✓', color: 'text-sage-deep', ring: 'ring-sage/50' },
@@ -8,15 +9,39 @@ const VERDICT_META = {
 
 export default function VerdictTag() {
   const { stage, verdict, verdictStatus, verdictOccasion, verdictError, occasion, skin, requestVerdict } = useStore();
+  const cost = energyLabel('verdict');
+  const withCost = (label: string) => (cost ? `${label} · ${cost}` : label);
+
+  // Quick-fit looks are the user's own layout; the AI stylist only judges realistic try-ons.
+  if (stage.phase === 'done' && stage.kind === 'quick') return null;
+
+  if (stage.phase === 'done' && verdictStatus === 'idle') {
+    return (
+      <div className="rounded-2xl border border-dashed border-line p-5 text-center">
+        <p className="tag-label mb-2">stylist verdict</p>
+        <p className="mb-3 text-xs leading-relaxed text-ink-soft">
+          Want a second opinion for <span className="text-ink italic">{occasion}</span>
+          {skin.brief ? ', checked against today’s skin brief?' : '?'}
+        </p>
+        <button
+          type="button"
+          onClick={requestVerdict}
+          className="rounded-full border border-sage-deep/50 px-4 py-2 text-xs font-medium text-sage-deep transition hover:bg-sage-deep hover:text-white"
+        >
+          {withCost('Ask the stylist')}
+        </button>
+      </div>
+    );
+  }
 
   if (stage.phase !== 'done' && verdictStatus === 'idle') {
     return (
       <div className="rounded-2xl border border-dashed border-line p-5 text-center">
         <p className="tag-label mb-2">stylist verdict</p>
         <p className="text-xs leading-relaxed text-ink-soft">
-          Finish a try-on and your stylist will judge the look for{' '}
+          After a realistic try-on you can ask the AI stylist to judge the look for{' '}
           <span className="text-ink italic">{occasion}</span>
-          {skin.brief ? ' — against today’s skin brief.' : '.'}
+          {skin.brief ? ', against today’s skin brief.' : '.'}
         </p>
       </div>
     );
@@ -43,7 +68,7 @@ export default function VerdictTag() {
         <p className="text-xs text-ink-soft">
           {verdictError ?? 'The stylist stepped away.'}{' '}
           <button type="button" onClick={requestVerdict} className="text-ink underline underline-offset-2">
-            Ask again
+            {withCost('Ask again')}
           </button>
         </p>
       </div>
@@ -96,6 +121,15 @@ export default function VerdictTag() {
               ))}
             </div>
           </>
+        )}
+        {stage.phase === 'done' && verdictOccasion !== occasion && (
+          <button
+            type="button"
+            onClick={requestVerdict}
+            className="mt-4 w-full rounded-full border border-ink/25 px-3 py-2 text-xs font-medium transition hover:border-ink"
+          >
+            {withCost(`Ask again for ${occasion}`)}
+          </button>
         )}
       </div>
     </div>

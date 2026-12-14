@@ -12,7 +12,17 @@ import {
   type SkinOutput,
   type StylistVerdict,
 } from './api';
-import { base64Of, cropByBox, fileToDataURL, imageSize, resizeDataURL, shrinkForStorage, urlToDataURL } from './image';
+import {
+  base64Of,
+  cropByBox,
+  cropByRect,
+  fileToDataURL,
+  imageSize,
+  resizeDataURL,
+  shrinkForStorage,
+  urlToDataURL,
+  type FracRect,
+} from './image';
 
 export interface GarmentPick {
   label: string;
@@ -21,14 +31,23 @@ export interface GarmentPick {
   crop: string; // dataURL of the cropped reference image
 }
 
+export type LookKind = 'ai' | 'quick';
+
+// The free path: screenshot -> 'frame' (draw a box around the piece) -> 'fit'
+// (place it on your photo, save or download). AI is opt-in from either step:
+// 'detecting'/'pick' find the pieces for you, 'running'/'done' make a
+// realistic try-on.
 export type StagePhase =
   | { phase: 'empty' }
+  | { phase: 'frame'; screenshot: string }
+  | { phase: 'fit'; garments: GarmentPick[]; screenshot?: string }
   | { phase: 'detecting'; screenshot: string }
   | { phase: 'pick'; screenshot: string; garments: DetectedGarment[] }
   | { phase: 'running'; garment: GarmentPick }
   // entryId: the lookbook entry this look is saved as; every verdict for it updates that entry.
   // sameTwin: the look was made from the current full-body photo (so a before/after compare makes sense).
-  | { phase: 'done'; garment: GarmentPick; result: string; resultUrl: string; entryId: string; sameTwin: boolean }
+  // kind: 'quick' for a saved quick-fit look (reopened from the lookbook), which the AI stylist does not judge.
+  | { phase: 'done'; garment: GarmentPick; result: string; resultUrl: string; entryId: string; sameTwin: boolean; kind?: LookKind }
   | { phase: 'error'; message: string; screenshot?: string };
 
 export interface LookbookEntry {
@@ -43,7 +62,20 @@ export interface LookbookEntry {
   occasion: string;
   verdict: StylistVerdict | null;
   twinId?: string | null; // which full-body photo the look was made from
+  kind?: LookKind; // missing on looks saved by v0.1.8 and earlier (all AI try-ons)
 }
+
+/** A garment kept for later, to wear again in the quick fit. */
+export interface ClosetItem {
+  id: string;
+  label: string;
+  category: DetectedGarment['category'];
+  crop: string;
+}
+
+export const LOOKBOOK_MAX = 30;
+export const CLOSET_MAX = 24;
+export const FIT_LAYERS_MAX = 3;
 
 interface SkinState {
   status: 'idle' | 'running' | 'done' | 'error';
@@ -68,6 +100,8 @@ interface AnywearState {
   verdictOccasion: string | null; // the occasion the shown verdict was asked for
   verdictError: string | null; // a known cause of a failed verdict (e.g. out of credits)
   lookbook: LookbookEntry[];
+  closet: ClosetItem[];
+  skinTone: string | null; // hex picked with the eyedropper (color match)
   notice: string | null; // a short message for the user (e.g. an unreadable file)
 
   setTwin: (dataUrl: string) => Promise<void>;
@@ -78,7 +112,17 @@ interface AnywearState {
   writeBrief: () => Promise<void>;
   setOccasion: (occasion: string) => void;
   submitScreenshot: (dataUrl: string) => Promise<void>;
+  cropManually: (rect: FracRect, category: DetectedGarment['category'], label: string) => Promise<void>;
+  detectWithAI: () => Promise<void>;
+  backToFrame: () => void;
   pickGarment: (garment: DetectedGarment) => Promise<void>;
+  removeFitLayer: (index: number) => void;
+  saveQuickLook: (result: string) => Promise<void>;
+  saveToCloset: (garment: GarmentPick) => void;
+  removeFromCloset: (id: string) => void;
+  wearFromCloset: (item: ClosetItem) => void;
+  removeLook: (id: string) => void;
+  setSkinTone: (hex: string | null) => void;
   tryGarment: (garment: GarmentPick) => Promise<void>;
   requestVerdict: () => Promise<void>;
   openLookbookEntry: (entry: LookbookEntry) => void;
@@ -151,6 +195,12 @@ function encodeLook(id: string, crop: string, result: string): Promise<[string, 
   return p;
 }
 
+const DEFAULT_LABEL: Record<DetectedGarment['category'], string> = {
+  upper_body: 'Top',
+  lower_body: 'Bottoms',
+  full_body: 'Outfit',
+};
+
 const NEW_ID = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 let hydrationError: unknown = null;
@@ -181,6 +231,8 @@ export const useStore = create<AnywearState>()(
       verdictOccasion: null,
       verdictError: null,
       lookbook: [],
+      closet: [],
+      skinTone: null,
       notice: null,
 
       setTwin: async (dataUrl) => {
@@ -273,16 +325,51 @@ export const useStore = create<AnywearState>()(
 
       submitScreenshot: async (dataUrl) => {
         // A screenshot that finished loading after "Start fresh" has no twin
-        // to try on; don't detect (and bill) anything for it.
+        // to try on.
         if (!get().twinPhoto) return;
         stageOp++;
-        const live = stageScope();
         set((s) => ({
-          stage: { phase: 'detecting', screenshot: dataUrl },
+          stage: { phase: 'frame', screenshot: dataUrl },
           verdict: null,
           verdictStatus: 'idle',
           verdictSeq: s.verdictSeq + 1,
         }));
+      },
+
+      cropManually: async (rect, category, label) => {
+        const st = get().stage;
+        // The crop button only exists in the frame step.
+        /* istanbul ignore if -- @preserve */
+        if (st.phase !== 'frame') return;
+        const live = stageScope();
+        let crop: string;
+        try {
+          crop = await live(cropByRect(st.screenshot, rect));
+        } catch {
+          set({ stage: { phase: 'error', message: 'Could not cut that piece out of the screenshot — try another one.' } });
+          return;
+        }
+        const name = label.trim() || DEFAULT_LABEL[category];
+        set({ stage: { phase: 'fit', garments: [{ label: name, category, description: '', crop }], screenshot: st.screenshot } });
+      },
+
+      backToFrame: () => {
+        const st = get().stage;
+        const screenshot = 'screenshot' in st ? st.screenshot : undefined;
+        if (!screenshot) return get().clearStage();
+        stageOp++;
+        set({ stage: { phase: 'frame', screenshot } });
+      },
+
+      detectWithAI: async () => {
+        const st = get().stage;
+        // Only offered in the frame step.
+        /* istanbul ignore if -- @preserve */
+        if (st.phase !== 'frame') return;
+        const dataUrl = st.screenshot;
+        stageOp++;
+        const live = stageScope();
+        set({ stage: { phase: 'detecting', screenshot: dataUrl } });
         try {
           const { garments } = await live(api.detectGarments(base64Of(dataUrl), 'image/jpeg'));
           if (!garments.length) {
@@ -290,7 +377,7 @@ export const useStore = create<AnywearState>()(
               stage: {
                 phase: 'error',
                 message:
-                  'No clothing found in that image. Anywear tries on tops, bottoms, dresses and outerwear (not shoes, bags or accessories) — try a screenshot where the clothes are clearly visible.',
+                  'No clothing found in that image. Anywear tries on tops, bottoms, dresses and outerwear (not shoes, bags or accessories) — try a screenshot where the clothes are clearly visible, or draw a box around the piece yourself.',
                 screenshot: dataUrl,
               },
             });
@@ -298,11 +385,12 @@ export const useStore = create<AnywearState>()(
           }
           if (garments.length === 1) {
             const crop = await live(cropByBox(dataUrl, garments[0].box_2d));
-            await get().tryGarment({
-              label: garments[0].label,
-              category: garments[0].category,
-              description: garments[0].description,
-              crop,
+            set({
+              stage: {
+                phase: 'fit',
+                garments: [{ label: garments[0].label, category: garments[0].category, description: garments[0].description, crop }],
+                screenshot: dataUrl,
+              },
             });
             return;
           }
@@ -317,15 +405,8 @@ export const useStore = create<AnywearState>()(
       pickGarment: async (garment) => {
         const st = get().stage;
         if (st.phase !== 'pick') return;
-        // Flip out of 'pick' synchronously so a double-tap can't launch two
-        // paid try-on tasks while cropByBox is still running.
-        const pick: GarmentPick = {
-          label: garment.label,
-          category: garment.category,
-          description: garment.description,
-          crop: st.screenshot,
-        };
-        set({ stage: { phase: 'running', garment: pick } });
+        // A pick only crops (free); the paid try-on is its own button in the fit step.
+        stageOp++;
         const live = stageScope();
         let crop: string;
         try {
@@ -334,8 +415,75 @@ export const useStore = create<AnywearState>()(
           set({ stage: { phase: 'error', message: 'Could not cut that piece out of the screenshot — try another one.' } });
           return;
         }
-        await get().tryGarment({ ...pick, crop });
+        set({
+          stage: {
+            phase: 'fit',
+            garments: [{ label: garment.label, category: garment.category, description: garment.description, crop }],
+            screenshot: st.screenshot,
+          },
+        });
       },
+
+      removeFitLayer: (index) => {
+        const st = get().stage;
+        // The remove control is only shown on a second or third layer.
+        /* istanbul ignore if -- @preserve */
+        if (st.phase !== 'fit' || st.garments.length < 2) return;
+        set({ stage: { ...st, garments: st.garments.filter((_, i) => i !== index) } });
+      },
+
+      saveQuickLook: async (result) => {
+        const st = get().stage;
+        // Only the fit step can save a quick look.
+        /* istanbul ignore if -- @preserve */
+        if (st.phase !== 'fit') return;
+        const live = sessionScope();
+        const id = NEW_ID();
+        const [thumb, resultSmall] = await live(encodeLook(id, st.garments[0].crop, result));
+        const entry: LookbookEntry = {
+          id,
+          at: Date.now(),
+          garmentLabel: st.garments.map((g) => g.label).join(' + '),
+          garmentCategory: st.garments[0].category,
+          garmentDescription: st.garments[0].description,
+          twinId: get().twinId,
+          garmentThumb: thumb,
+          result: resultSmall,
+          occasion: get().occasion,
+          verdict: null,
+          kind: 'quick',
+        };
+        set((s) => ({ lookbook: [entry, ...s.lookbook].slice(0, LOOKBOOK_MAX), notice: null }));
+      },
+
+      saveToCloset: (garment) => {
+        if (get().closet.some((c) => c.crop === garment.crop)) return;
+        const item: ClosetItem = { id: NEW_ID(), label: garment.label, category: garment.category, crop: garment.crop };
+        set((s) => ({ closet: [item, ...s.closet].slice(0, CLOSET_MAX) }));
+      },
+
+      removeFromCloset: (id) => set((s) => ({ closet: s.closet.filter((c) => c.id !== id) })),
+
+      wearFromCloset: (item) => {
+        const st = get().stage;
+        const pick: GarmentPick = { label: item.label, category: item.category, description: '', crop: item.crop };
+        if (st.phase === 'fit') {
+          if (st.garments.length >= FIT_LAYERS_MAX || st.garments.some((g) => g.crop === item.crop)) return;
+          set({ stage: { ...st, garments: [...st.garments, pick] } });
+          return;
+        }
+        stageOp++;
+        set((s) => ({
+          stage: { phase: 'fit', garments: [pick] },
+          verdict: null,
+          verdictStatus: 'idle',
+          verdictSeq: s.verdictSeq + 1,
+        }));
+      },
+
+      removeLook: (id) => set((s) => ({ lookbook: s.lookbook.filter((e) => e.id !== id) })),
+
+      setSkinTone: (hex) => set({ skinTone: hex }),
 
       tryGarment: async (garment) => {
         const live = stageScope();
@@ -358,8 +506,9 @@ export const useStore = create<AnywearState>()(
             // Anna result URLs expire in ~30 min; keep the pixels when the host
             // lets us read them, otherwise show the URL for this session.
             const result = await live(urlToDataURL(url, 1400).catch(() => url));
-            set({ stage: { phase: 'done', garment, result, resultUrl: url, entryId: NEW_ID(), sameTwin: true } });
-            void get().requestVerdict();
+            const entryId = NEW_ID();
+            set({ stage: { phase: 'done', garment, result, resultUrl: url, entryId, sameTwin: true, kind: 'ai' } });
+            void saveTryOn(entryId, garment, result);
           } catch (err) {
             set({ stage: { phase: 'error', message: friendlyAnnaError(err) || 'Try-on failed.' } });
           }
@@ -376,8 +525,9 @@ export const useStore = create<AnywearState>()(
           const st = await live(pollUntilDone(() => api.vtoStatus(taskId), { intervalMs: 3000 }));
           if (st.status !== 'success' || !st.url) throw new Error(st.error ?? 'Try-on failed.');
           const result = await live(urlToDataURL(proxied(st.url), 1400));
-          set({ stage: { phase: 'done', garment, result, resultUrl: st.url, entryId: NEW_ID(), sameTwin: true } });
-          void get().requestVerdict();
+          const entryId = NEW_ID();
+          set({ stage: { phase: 'done', garment, result, resultUrl: st.url, entryId, sameTwin: true, kind: 'ai' } });
+          void saveTryOn(entryId, garment, result);
         } catch (err) {
           // A failed try-on may mean the stored twin file expired; drop it so
           // the next attempt re-uploads the photo instead of failing forever.
@@ -441,8 +591,9 @@ export const useStore = create<AnywearState>()(
           result: resultSmall,
           occasion,
           verdict,
+          kind: 'ai',
         };
-        set((s) => ({ lookbook: [entry, ...s.lookbook.filter((e) => e.id !== id)].slice(0, 10) }));
+        set((s) => ({ lookbook: [entry, ...s.lookbook.filter((e) => e.id !== id)].slice(0, LOOKBOOK_MAX) }));
       },
 
       openLookbookEntry: (entry) => {
@@ -461,10 +612,11 @@ export const useStore = create<AnywearState>()(
             resultUrl: '',
             entryId: entry.id,
             sameTwin: entry.twinId != null && entry.twinId === s.twinId,
+            kind: entry.kind ?? 'ai',
           },
           verdict: entry.verdict,
-          // A look saved without a verdict offers "Ask again".
-          verdictStatus: entry.verdict ? 'done' : 'error',
+          // A look saved without a verdict offers "Ask the stylist".
+          verdictStatus: entry.verdict ? 'done' : 'idle',
           verdictOccasion: entry.occasion,
           verdictError: null,
           verdictSeq: s.verdictSeq + 1,
@@ -488,6 +640,8 @@ export const useStore = create<AnywearState>()(
           verdict: null,
           verdictStatus: 'idle',
           lookbook: [],
+          closet: [],
+          skinTone: null,
           notice: null,
         });
       },
@@ -509,6 +663,8 @@ export const useStore = create<AnywearState>()(
         selfiePhoto: s.selfiePhoto,
         occasion: s.occasion,
         lookbook: s.lookbook,
+        closet: s.closet,
+        skinTone: s.skinTone,
         // A brief still being written when the window closed is not coming
         // back; save it as failed so the panel offers Retry after reopening.
         skin:
@@ -521,3 +677,27 @@ export const useStore = create<AnywearState>()(
     },
   ),
 );
+
+/** Keep a finished AI try-on in the lookbook right away (without a verdict;
+ * asking the stylist is its own, optional step). A verdict that was saved for
+ * it first is never overwritten. */
+async function saveTryOn(id: string, garment: GarmentPick, result: string) {
+  const mine = session;
+  const [thumb, resultSmall] = await encodeLook(id, garment.crop, result);
+  const s = useStore.getState();
+  if (mine !== session || s.lookbook.some((e) => e.id === id)) return;
+  const entry: LookbookEntry = {
+    id,
+    at: Date.now(),
+    garmentLabel: garment.label,
+    garmentCategory: garment.category,
+    garmentDescription: garment.description,
+    twinId: s.twinId,
+    garmentThumb: thumb,
+    result: resultSmall,
+    occasion: s.occasion,
+    verdict: null,
+    kind: 'ai',
+  };
+  useStore.setState((st) => ({ lookbook: [entry, ...st.lookbook].slice(0, LOOKBOOK_MAX) }));
+}

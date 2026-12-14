@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../lib/store';
 import { proxied } from '../lib/api';
 import { IS_ANNA } from '../lib/anna';
+import { energyLabel } from '../lib/energy';
 
 const CONCERN_NAMES: Record<string, string> = {
   redness: 'Redness',
@@ -16,6 +17,9 @@ const CONCERN_NAMES: Record<string, string> = {
 export default function SkinPanel() {
   const { selfiePhoto, setSelfie, skin, runSkinAnalysis, writeBrief, readImage } = useStore();
   const [maskUrl, setMaskUrl] = useState<string | null>(null);
+  const skinCost = energyLabel('skin');
+  const briefCost = energyLabel('brief');
+  const cost = (label: string, c: string | null) => (c ? `${label} · ${c}` : label);
   const [maskLabel, setMaskLabel] = useState<string | null>(null);
 
   const scored = skin.output.filter((o) => typeof o.ui_score === 'number' && CONCERN_NAMES[o.type]);
@@ -44,7 +48,7 @@ export default function SkinPanel() {
           )}
           {skin.status === 'done' && (
             <button type="button" onClick={runSkinAnalysis} className="text-xs text-ink-soft underline-offset-2 hover:underline">
-              Re-read
+              {cost('Re-read', skinCost)}
             </button>
           )}
         </div>
@@ -103,7 +107,7 @@ export default function SkinPanel() {
                   onClick={runSkinAnalysis}
                   className="rounded-full bg-blush-deep px-4 py-2 text-xs font-medium text-white transition hover:bg-ink"
                 >
-                  Read my skin
+                  {cost('Read my skin', skinCost)}
                 </button>
               </div>
             )}
@@ -112,7 +116,7 @@ export default function SkinPanel() {
               <div className="text-xs leading-relaxed text-brick">
                 {skin.error}
                 <button type="button" onClick={runSkinAnalysis} className="ml-2 underline">
-                  Retry
+                  {cost('Retry', skinCost)}
                 </button>
               </div>
             )}
@@ -173,7 +177,7 @@ export default function SkinPanel() {
             <p className="text-xs text-ink-soft">
               {skin.briefError ?? "Today's brief didn't come through."}{' '}
               <button type="button" onClick={writeBrief} className="text-ink underline underline-offset-2">
-                Retry
+                {cost('Retry', briefCost)}
               </button>
             </p>
           )}

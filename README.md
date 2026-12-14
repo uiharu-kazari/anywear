@@ -77,7 +77,7 @@ gcloud run deploy anywear --source . --region asia-northeast1 --allow-unauthenti
 
 ## Anna AI OS edition
 
-The [`anna-edition`](https://github.com/uiharu-kazari/anywear/tree/anna-edition) branch packages Anywear as an App for [Anna AI OS](https://anna.partners) (submitted to the Anna App Store). It has **no backend**: every AI step runs on Anna's host APIs and is billed to the user's own Anna credits.
+The [`anna-edition`](https://github.com/uiharu-kazari/anywear/tree/anna-edition) branch packages Anywear as an App for [Anna AI OS](https://anna.partners) (submitted to the Anna App Store). It has **no backend**. Since 0.2.0 its core runs free on the device (manual crop, quick fit with background removal, color match, closet, a 30-look lookbook with compare, download), to meet Anna's App Publishing Standards. The AI steps (find the clothes, realistic try-on, skin read, stylist verdict) are opt-in buttons that run on Anna's host APIs, show an Energy estimate first (see `src/lib/energy.ts`), and the try-on asks for confirmation.
 
 | Step | Anna host API |
 |---|---|

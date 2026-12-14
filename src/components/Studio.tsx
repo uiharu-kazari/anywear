@@ -7,12 +7,14 @@ import SkinPanel from './SkinPanel';
 import MirrorStage from './MirrorStage';
 import VerdictTag from './VerdictTag';
 import Lookbook from './Lookbook';
+import ColorMatch from './ColorMatch';
+import Closet from './Closet';
 
 const RESET_ARM_MS = 4000;
 const OCCASIONS = ['a regular day out', 'the office', 'a first date', 'a job interview', 'a wedding guest look', 'a night out'];
 
 export default function Studio() {
-  const { occasion, setOccasion, submitScreenshot, readImage, resetAll, stage, requestVerdict } = useStore();
+  const { occasion, setOccasion, submitScreenshot, readImage, resetAll, stage } = useStore();
   const [units, setUnits] = useState<number | null>(null);
   const [custom, setCustom] = useState('');
   const [armReset, setArmReset] = useState(false);
@@ -68,7 +70,7 @@ export default function Studio() {
             aria-live="polite"
             className={`text-xs underline-offset-2 hover:underline ${armReset ? 'font-medium text-brick' : 'text-ink-soft'}`}
           >
-            {armReset ? 'Click again to clear photos, skin reading & lookbook' : 'Start fresh'}
+            {armReset ? 'Click again to clear photos, skin reading, closet & lookbook' : 'Start fresh'}
           </button>
         </div>
       </header>
@@ -94,7 +96,6 @@ export default function Studio() {
                   onClick={() => {
                     setOccasion(o);
                     setCustom('');
-                    if (stage.phase === 'done') void requestVerdict();
                   }}
                   aria-pressed={occasion === o}
                   className={`rounded-full border px-3 py-1.5 text-xs transition ${
@@ -111,10 +112,7 @@ export default function Studio() {
               className="mt-2 flex gap-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (custom.trim()) {
-                  setOccasion(custom.trim());
-                  if (stage.phase === 'done') void requestVerdict();
-                }
+                if (custom.trim()) setOccasion(custom.trim());
               }}
             >
               <input
@@ -130,17 +128,24 @@ export default function Studio() {
             </form>
           </section>
 
+          <ColorMatch />
           <VerdictTag />
         </div>
       </main>
 
       <div className="mx-auto max-w-7xl px-5 pb-10">
-        <Lookbook />
+        <div className="flex flex-col gap-4">
+          <Closet />
+          <Lookbook />
+        </div>
       </div>
 
       <footer className="mx-auto max-w-7xl px-5 pb-6">
         <p className="tag-label">
-          {IS_ANNA ? 'anna ai skin read, try-on + styling' : 'youcam skin ai + apparel vto · gemini styling brain'} · not medical advice
+          {IS_ANNA
+            ? 'crop, quick fit, color match, closet & lookbook are free · ai skin read, try-on + stylist are optional and show their energy cost first'
+            : 'youcam skin ai + apparel vto · gemini styling brain'}{' '}
+          · not medical advice
         </p>
       </footer>
     </div>

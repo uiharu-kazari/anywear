@@ -4,6 +4,8 @@ import { useStore } from '../lib/store';
 import { urlToDataURL } from '../lib/image';
 import { UNREADABLE_FILE } from '../lib/store';
 import BeforeAfter from './BeforeAfter';
+import FrameStage from './FrameStage';
+import QuickFit from './QuickFit';
 
 const SAMPLES = [
   { src: SAMPLE_DIR + 'street_model.png', label: 'Street-style photo' },
@@ -12,7 +14,7 @@ const SAMPLES = [
 ];
 
 export default function MirrorStage() {
-  const { stage, twinPhoto, submitScreenshot, pickGarment, clearStage, readImage, showNotice } = useStore();
+  const { stage, twinPhoto, submitScreenshot, pickGarment, clearStage, backToFrame, readImage, showNotice } = useStore();
   const [dragOver, setDragOver] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
   // The pick screenshot's width/height, so it (and its boxes) can be scaled to
@@ -58,8 +60,8 @@ export default function MirrorStage() {
             Drop any <span className="italic text-sage-deep">screenshot</span>
           </p>
           <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
-            A shop page, a social post, a street photo — Anywear finds the clothes in it. Or paste one straight from
-            your clipboard (⌘V / Ctrl+V).
+            A shop page, a social post, a street photo. Cut out the piece you like and lay it on your photo, free. Or
+            paste one straight from your clipboard (⌘V / Ctrl+V).
           </p>
           <label className="cursor-pointer rounded-full border border-ink/25 px-6 py-3 text-sm font-medium transition hover:border-ink">
             Choose an image
@@ -101,6 +103,10 @@ export default function MirrorStage() {
           </div>
         </div>
       )}
+
+      {stage.phase === 'frame' && <FrameStage screenshot={stage.screenshot} />}
+
+      {stage.phase === 'fit' && twinPhoto && <QuickFit garments={stage.garments} twinPhoto={twinPhoto} />}
 
       {stage.phase === 'detecting' && (
         <div className="scanline relative min-h-0 flex-1 overflow-hidden">
@@ -183,10 +189,10 @@ export default function MirrorStage() {
               ))}
               <button
                 type="button"
-                onClick={clearStage}
+                onClick={backToFrame}
                 className="rounded-full px-3 py-1.5 text-xs text-ink-soft underline-offset-2 hover:underline"
               >
-                Choose another screenshot
+                Draw it myself
               </button>
             </div>
           </div>
@@ -242,7 +248,9 @@ export default function MirrorStage() {
               <img src={stage.garment.crop} alt="" className="h-10 w-8 rounded object-cover" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{stage.garment.label}</p>
-                <p className="tag-label">{stage.garment.category.replace('_', ' ')}</p>
+                <p className="tag-label">
+                  {stage.kind === 'quick' ? 'quick fit' : stage.garment.category.replace('_', ' ')}
+                </p>
               </div>
             </div>
             <button
@@ -260,13 +268,24 @@ export default function MirrorStage() {
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
           <p className="font-display text-2xl">That one didn't work</p>
           <p className="max-w-sm text-sm leading-relaxed text-ink-soft">{stage.message}</p>
-          <button
-            type="button"
-            onClick={clearStage}
-            className="rounded-full bg-ink px-6 py-3 text-sm font-medium text-white transition hover:bg-sage-deep"
-          >
-            Start over
-          </button>
+          <div className="flex flex-wrap justify-center gap-2">
+            {stage.screenshot && (
+              <button
+                type="button"
+                onClick={backToFrame}
+                className="rounded-full border border-ink/25 px-6 py-3 text-sm font-medium transition hover:border-ink"
+              >
+                Draw a box instead
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearStage}
+              className="rounded-full bg-ink px-6 py-3 text-sm font-medium text-white transition hover:bg-sage-deep"
+            >
+              Start over
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -106,7 +106,7 @@ export default function Welcome() {
             </div>
             <p className="mt-4 text-xs leading-relaxed text-ink-soft">
               {IS_ANNA
-                ? "Your photos are processed by Anna's AI models (billed to your Anna credits) for the skin read, try-on and styling feedback, and saved privately to your Anna account."
+                ? "Cropping, quick fit, color match, closet and lookbook run on your device and use no Energy. Photos go to Anna's AI models only when you press an AI button (find the clothes, realistic try-on, skin read or stylist), which uses your Anna Energy and shows its estimated cost first. Your photos and looks are saved privately to your Anna account."
                 : "Photos are sent to Perfect Corp's YouCam AI for analysis and try-on, and the finished try-on image is sent to Google Gemini for styling feedback. Your originals are kept on this device."}
             </p>
           </div>
