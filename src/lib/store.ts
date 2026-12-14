@@ -486,6 +486,9 @@ export const useStore = create<AnywearState>()(
       setSkinTone: (hex) => set({ skinTone: hex }),
 
       tryGarment: async (garment) => {
+        // A double-press must not start a second paid try-on.
+        if (get().stage.phase === 'running') return;
+        stageOp++;
         const live = stageScope();
         set({ stage: { phase: 'running', garment }, verdict: null, verdictStatus: 'idle' });
         if (IS_ANNA) {
