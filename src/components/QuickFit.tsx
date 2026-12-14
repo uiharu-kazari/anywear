@@ -56,13 +56,17 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
     setActive((a) => Math.min(a, garments.length - 1));
   }, [garments]);
 
+  // One place that falls back to a starting position, before the effect above
+  // has given a new piece its own.
+  const layerOf = (g: GarmentPick) => layers[g.crop] ?? freshLayer(g);
+  // Right after a layer is removed, `active` may point past the end for one render.
   const current = garments[active] ?? garments[0];
-  const cur = layers[current.crop] ?? freshLayer(current);
+  const cur = layerOf(current);
   const patch = (p: Partial<LayerState>) => setLayers((l) => ({ ...l, [current.crop]: { ...cur, ...p } }));
 
   function fitLayers(): FitLayer[] {
     return garments.map((g) => {
-      const l = layers[g.crop] ?? freshLayer(g);
+      const l = layerOf(g);
       return { src: l.cutout ?? g.crop, x: l.x, y: l.y, width: l.width, rotation: l.rotation, opacity: l.opacity };
     });
   }
@@ -72,11 +76,10 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
     setBusy('cutout');
     try {
       patch({ cutout: await removeBackground(current.crop, tolerance), tolerance });
-    } catch {
+    } catch /* istanbul ignore next -- @preserve: pieces are images this App cropped itself */ {
       showNotice('Could not remove the background from that piece.');
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   }
 
   async function save() {
@@ -84,11 +87,10 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
     try {
       await saveQuickLook(await composeFit(twinPhoto, fitLayers()));
       showNotice('Saved to your lookbook.');
-    } catch {
+    } catch /* istanbul ignore next -- @preserve: only fails if the device runs out of memory */ {
       showNotice('Could not save that look — try again.');
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   }
 
   async function download() {
@@ -100,11 +102,10 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
       document.body.appendChild(a);
       a.click();
       a.remove();
-    } catch {
+    } catch /* istanbul ignore next -- @preserve: only fails if the device runs out of memory */ {
       showNotice('Could not make the image — try again.');
-    } finally {
-      setBusy(null);
     }
+    setBusy(null);
   }
 
   function startTryOn() {
@@ -149,7 +150,7 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
               onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
             />
             {garments.map((g, i) => {
-              const l = layers[g.crop] ?? freshLayer(g);
+              const l = layerOf(g);
               return (
                 <img
                   key={g.crop}

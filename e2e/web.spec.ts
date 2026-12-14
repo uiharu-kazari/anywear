@@ -8,6 +8,16 @@ async function enterStudio(web: WebApp) {
   await expect(web.ui.getByText('Drop any screenshot')).toBeVisible();
 }
 
+/** Sample screenshot → AI detection → (pick) → realistic try-on. On the web
+ * build there are no Energy labels and no confirmation step. */
+async function tryOn(web: WebApp, sampleName: string, piece?: string) {
+  const ui = web.ui;
+  await ui.getByRole('button', { name: sampleName }).click();
+  await ui.getByRole('button', { name: 'Find the clothes with AI', exact: true }).click();
+  if (piece) await ui.getByRole('button', { name: piece }).click();
+  await ui.getByRole('button', { name: 'Realistic AI try-on', exact: true }).click();
+}
+
 /** A status endpoint that reports `running` for the first `n` polls. */
 function runningFor(n: number, done: object) {
   let polls = 0;
@@ -69,12 +79,16 @@ test('full flow on the web build, restored after reload', async ({ web, webApi, 
   await expect(ui.getByRole('button', { name: 'Oil balance ✕' })).toHaveCount(0);
   webApi.proxyStatus = () => 200;
 
-  // Screenshot → pick → try-on (polls) → verdict.
+  // Screenshot → pick → try-on (polls, no confirmation on the web) → verdict.
   webApi.set('GET /api/vto/status', runningFor(1, { status: 'success', url: 'https://yce.test/vto.jpg' }));
-  await ui.getByRole('button', { name: 'Street-style photo' }).click();
-  await ui.getByRole('button', { name: 'Sage slip dress' }).click();
+  await tryOn(web, 'Street-style photo', 'Sage slip dress');
+  await expect(ui.getByRole('dialog')).toHaveCount(0);
   await expect(ui.getByRole('img', { name: 'You wearing Sage slip dress' })).toBeVisible({ timeout: 10_000 });
+  await ui.getByRole('button', { name: 'Ask the stylist', exact: true }).click();
   await expect(ui.locator('p', { hasText: /✓\s+Wear it/ })).toBeVisible();
+  // A new occasion offers a new verdict, without an Energy label on the web.
+  await ui.getByRole('button', { name: 'the office' }).click();
+  await expect(ui.getByRole('button', { name: 'Ask again for the office', exact: true })).toBeVisible();
   const vto = webApi.calls.find((c) => c.path === '/api/vto/start')!.body;
   expect(vto).toMatchObject({ personFileId: 'file-twin', mime: 'image/jpeg', category: 'full_body' });
   const verdictBody = webApi.calls.find((c) => c.path === '/api/stylist/verdict')!.body;
@@ -86,7 +100,22 @@ test('full flow on the web build, restored after reload', async ({ web, webApi, 
   await page.waitForTimeout(100);
   await web.reopen();
   await expect(ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible();
-  await expect(ui.getByRole('region', { name: 'Lookbook' }).getByRole('button')).toHaveCount(1);
+  await expect(ui.getByRole('region', { name: 'Lookbook' }).locator('button[title]')).toHaveCount(1);
+});
+
+test('free tools on the web build: no Energy labels, nothing sent to the server', async ({ web, webApi }) => {
+  await enterStudio(web);
+  const ui = web.ui;
+  const before = webApi.calls.length;
+  await ui.getByRole('button', { name: 'Blazer product shot' }).click();
+  await expect(ui.getByRole('button', { name: 'Find the clothes with AI', exact: true })).toBeVisible();
+  await ui.getByRole('button', { name: 'Use the whole image' }).click();
+  await expect(ui.getByRole('button', { name: 'Realistic AI try-on', exact: true })).toBeVisible();
+  await ui.getByRole('button', { name: 'Save look' }).click();
+  await expect(ui.getByRole('region', { name: 'Lookbook' }).getByRole('img', { name: 'Quick fit: Top' })).toBeVisible();
+  await ui.getByRole('button', { name: 'Save piece to closet' }).click();
+  await expect(ui.getByRole('button', { name: 'In your closet' })).toBeDisabled();
+  expect(webApi.calls.slice(before).filter((c) => !c.path.startsWith('/api/credits'))).toEqual([]);
 });
 
 test('server failures on the web build', async ({ web, webApi }) => {
@@ -119,12 +148,13 @@ test('server failures on the web build', async ({ web, webApi }) => {
   // Detection error.
   webApi.set('POST /api/garments/detect', () => ({ status: 500, json: { error: 'Gemini quota' } }));
   await ui.getByRole('button', { name: 'Street-style photo' }).click();
+  await ui.getByRole('button', { name: 'Find the clothes with AI', exact: true }).click();
   await expect(ui.getByText('Gemini quota')).toBeVisible();
   await ui.getByRole('button', { name: 'Start over' }).click();
 
   // Try-on: the twin upload failed at setup → retried here, failing again.
   webApi.set('POST /api/garments/detect', () => ({ json: { garments: GARMENT_ONE } }));
-  await ui.getByRole('button', { name: 'Blazer product shot' }).click();
+  await tryOn(web, 'Blazer product shot');
   await expect(ui.getByText('Request failed (500)')).toBeVisible();
   await ui.getByRole('button', { name: 'Start over' }).click();
   expect(webApi.count('POST /api/upload')).toBe(2);
@@ -137,13 +167,13 @@ test('server failures on the web build', async ({ web, webApi }) => {
   ];
   for (const [status, message] of failures) {
     webApi.set('GET /api/vto/status', () => ({ json: status }));
-    await ui.getByRole('button', { name: 'Blazer product shot' }).click();
+    await tryOn(web, 'Blazer product shot');
     await expect(ui.getByText(message)).toBeVisible();
     await ui.getByRole('button', { name: 'Start over' }).click();
   }
   // A server error without a message.
   webApi.set('POST /api/vto/start', () => ({ status: 500, json: { error: '' } }));
-  await ui.getByRole('button', { name: 'Blazer product shot' }).click();
+  await tryOn(web, 'Blazer product shot');
   await expect(ui.getByText('Try-on failed.')).toBeVisible();
   await ui.getByRole('button', { name: 'Start over' }).click();
   webApi.routes.delete('POST /api/vto/start');
@@ -152,7 +182,7 @@ test('server failures on the web build', async ({ web, webApi }) => {
   // The try-on finished but its image can't be fetched.
   webApi.set('GET /api/vto/status', () => ({ json: { status: 'success', url: 'https://yce.test/gone.jpg' } }));
   webApi.proxyStatus = () => 404;
-  await ui.getByRole('button', { name: 'Blazer product shot' }).click();
+  await tryOn(web, 'Blazer product shot');
   await expect(ui.getByText('Could not load the image.')).toBeVisible();
   await ui.getByRole('button', { name: 'Start over' }).click();
   // Each failure dropped the stored twin file, so every attempt re-uploaded it.
@@ -162,10 +192,11 @@ test('server failures on the web build', async ({ web, webApi }) => {
   webApi.proxyStatus = () => 200;
   webApi.set('GET /api/vto/status', () => ({ json: { status: 'success', url: 'https://yce.test/vto.jpg' } }));
   webApi.set('POST /api/stylist/verdict', () => ({ status: 500, json: { error: 'busy' } }));
-  await ui.getByRole('button', { name: 'Blazer product shot' }).click();
+  await tryOn(web, 'Blazer product shot');
+  await ui.getByRole('button', { name: 'Ask the stylist', exact: true }).click();
   await expect(ui.getByText('The stylist stepped away.')).toBeVisible();
   webApi.set('POST /api/stylist/verdict', () => ({ json: { verdict: VERDICT } }));
-  await ui.getByRole('button', { name: 'Ask again' }).click();
+  await ui.getByRole('button', { name: 'Ask again', exact: true }).click();
   await expect(ui.locator('p', { hasText: /✓\s+Wear it/ })).toBeVisible();
 });
 
@@ -188,6 +219,7 @@ test('Start fresh while a screenshot is being read (web)', async ({ web, webApi 
     return { json: { garments: GARMENT_ONE } };
   });
   await web.ui.getByRole('button', { name: 'Blazer product shot' }).click();
+  await web.ui.getByRole('button', { name: 'Find the clothes with AI', exact: true }).click();
   await expect(web.ui.getByText('reading the look…')).toBeVisible();
   await web.ui.getByRole('button', { name: 'Start fresh' }).click();
   await web.ui.getByRole('button', { name: /Click again to clear/ }).click();

@@ -27,14 +27,10 @@ export const ENERGY: Record<AiAction, number> = {
   verdict: 3,
 };
 
-/** Above this, an action must be confirmed in a dialog before it runs. */
+/** Anna asks for a confirmation dialog before anything over 20 Energy. The
+ * realistic try-on (image generation, our heaviest call) is always confirmed,
+ * whatever its current estimate, so a model change can never make it silent. */
 export const CONFIRM_ABOVE = 20;
-
-/** Image generation is the heaviest call we make; always confirm it, whatever
- * the current estimate, so a model change can never make it silent. */
-export function needsConfirm(action: AiAction): boolean {
-  return action === 'tryOn' || ENERGY[action] > CONFIRM_ABOVE;
-}
 
 /** "est. 3 Energy" in the Anna build; null on the self-hosted web build, which
  * bills its operator's own API keys and not the user. */

@@ -32,8 +32,15 @@ test('a saved fitting room comes back on reopen, images chunked and not re-uploa
   await expect(ui.getByText('type · combination')).toBeVisible();
   host.llm.garments = () => llmText(JSON.stringify(GARMENT_ONE));
   await ui.getByRole('button', { name: 'Blazer product shot' }).click();
-  await expect(ui.getByText('87/100')).toBeVisible();
+  // A piece kept in the closet comes back too.
+  await ui.getByRole('button', { name: 'Use the whole image' }).click();
+  await ui.getByRole('button', { name: 'Save piece to closet' }).click();
+  await ui.getByRole('button', { name: 'Redraw the box' }).click();
+  await ui.getByRole('button', { name: /Find the clothes with AI/ }).click();
+  await ui.getByRole('button', { name: /Realistic AI try-on/ }).click();
+  await ui.getByRole('button', { name: 'Make it' }).click();
   await ui.getByRole('button', { name: 'the office' }).click();
+  await ui.getByRole('button', { name: /Ask the stylist/ }).click();
   await expect(ui.locator('p', { hasText: /✓\s+Wear it/ })).toBeVisible();
 
   // Big images are split into chunks behind a manifest.
@@ -51,7 +58,8 @@ test('a saved fitting room comes back on reopen, images chunked and not re-uploa
   await anna.reopen();
   await expect(ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible();
   await expect(ui.getByText('type · combination')).toBeVisible();
-  await expect(ui.getByRole('region', { name: 'Lookbook' }).getByRole('button')).toHaveCount(1);
+  await expect(ui.getByRole('region', { name: 'Lookbook' }).locator('button[title]')).toHaveCount(1);
+  await expect(ui.getByRole('region', { name: 'Closet' }).getByText('1/24 pieces')).toBeVisible();
   await expect(ui.getByRole('button', { name: 'the office' })).toHaveAttribute('aria-pressed', 'true');
 
   // Saving again does not re-upload images that are already stored.

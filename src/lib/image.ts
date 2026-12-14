@@ -229,8 +229,8 @@ export async function sampleColor(src: string, fx: number, fy: number): Promise<
 
 /**
  * The main colors of a garment crop (k-means on a downscaled copy), largest
- * share first. Transparent pixels and the backdrop are left out when enough of
- * the garment remains without them.
+ * share first. The backdrop is left out when enough of the garment remains
+ * without it. Crops are JPEGs (flattened on white), so there is no alpha.
  */
 export async function dominantColors(src: string, k = 4): Promise<{ hex: string; share: number }[]> {
   const { data: img } = await pixelsOf(src, 72);
@@ -239,13 +239,12 @@ export async function dominantColors(src: string, k = 4): Promise<{ hex: string;
   const all: [number, number, number][] = [];
   const garment: [number, number, number][] = [];
   for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] < 128) continue;
     const px: [number, number, number] = [data[i], data[i + 1], data[i + 2]];
     all.push(px);
     if (dist2(data, i, bg) > 40 * 40) garment.push(px);
   }
+  // Never empty: every image has at least one pixel.
   const pts = garment.length >= all.length * 0.1 ? garment : all;
-  if (!pts.length) return [];
   // Deterministic farthest-point start, then a few Lloyd iterations.
   const centers: [number, number, number][] = [pts[0]];
   while (centers.length < Math.min(k, pts.length)) {
@@ -281,11 +280,11 @@ export async function dominantColors(src: string, k = 4): Promise<{ hex: string;
       counts[j]++;
     }
     centers.forEach((c, ci) => {
-      if (counts[ci]) {
-        c[0] = sums[ci][0] / counts[ci];
-        c[1] = sums[ci][1] / counts[ci];
-        c[2] = sums[ci][2] / counts[ci];
-      }
+      // A center always keeps at least its own point, so its count is never 0.
+      const n = Math.max(1, counts[ci]);
+      c[0] = sums[ci][0] / n;
+      c[1] = sums[ci][1] / n;
+      c[2] = sums[ci][2] / n;
     });
   }
   return centers

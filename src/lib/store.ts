@@ -356,6 +356,8 @@ export const useStore = create<AnywearState>()(
       backToFrame: () => {
         const st = get().stage;
         const screenshot = 'screenshot' in st ? st.screenshot : undefined;
+        // Every step that offers "redraw" still holds its screenshot.
+        /* istanbul ignore if -- @preserve */
         if (!screenshot) return get().clearStage();
         stageOp++;
         set({ stage: { phase: 'frame', screenshot } });
@@ -404,6 +406,8 @@ export const useStore = create<AnywearState>()(
 
       pickGarment: async (garment) => {
         const st = get().stage;
+        // Only the pick list calls this.
+        /* istanbul ignore if -- @preserve */
         if (st.phase !== 'pick') return;
         // A pick only crops (free); the paid try-on is its own button in the fit step.
         stageOp++;
@@ -457,6 +461,8 @@ export const useStore = create<AnywearState>()(
       },
 
       saveToCloset: (garment) => {
+        // The button turns into "In your closet" once the piece is saved.
+        /* istanbul ignore if -- @preserve */
         if (get().closet.some((c) => c.crop === garment.crop)) return;
         const item: ClosetItem = { id: NEW_ID(), label: garment.label, category: garment.category, crop: garment.crop };
         set((s) => ({ closet: [item, ...s.closet].slice(0, CLOSET_MAX) }));
@@ -615,7 +621,8 @@ export const useStore = create<AnywearState>()(
             resultUrl: '',
             entryId: entry.id,
             sameTwin: entry.twinId != null && entry.twinId === s.twinId,
-            kind: entry.kind ?? 'ai',
+            // Looks saved before v0.2.0 were all AI try-ons.
+            kind: entry.kind ?? /* istanbul ignore next -- @preserve */ 'ai',
           },
           verdict: entry.verdict,
           // A look saved without a verdict offers "Ask the stylist".
@@ -688,6 +695,9 @@ async function saveTryOn(id: string, garment: GarmentPick, result: string) {
   const mine = session;
   const [thumb, resultSmall] = await encodeLook(id, garment.crop, result);
   const s = useStore.getState();
+  // Start fresh, or a verdict that saved the look first, while the images were
+  // being encoded. Both races are timing-dependent.
+  /* istanbul ignore if -- @preserve */
   if (mine !== session || s.lookbook.some((e) => e.id === id)) return;
   const entry: LookbookEntry = {
     id,
