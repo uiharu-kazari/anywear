@@ -355,7 +355,7 @@ export const useStore = create<AnywearState>()(
 
       backToFrame: () => {
         const st = get().stage;
-        const screenshot = 'screenshot' in st ? st.screenshot : undefined;
+        const screenshot = 'screenshot' in st ? st.screenshot : /* istanbul ignore next -- @preserve */ undefined;
         // Every step that offers "redraw" still holds its screenshot.
         /* istanbul ignore if -- @preserve */
         if (!screenshot) return get().clearStage();

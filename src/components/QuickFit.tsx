@@ -62,7 +62,10 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
   // Right after a layer is removed, `active` may point past the end for one render.
   const current = garments[active] ?? garments[0];
   const cur = layerOf(current);
-  const patch = (p: Partial<LayerState>) => setLayers((l) => ({ ...l, [current.crop]: { ...cur, ...p } }));
+  // Merge into the layer as it is now, not as it was when an async change began,
+  // so moving or sizing a piece while its background is removed is kept.
+  const patch = (p: Partial<LayerState>) =>
+    setLayers((l) => ({ ...l, [current.crop]: { ...cur, ...l[current.crop], ...p } }));
 
   function fitLayers(): FitLayer[] {
     return garments.map((g) => {
@@ -76,7 +79,8 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
     setBusy('cutout');
     try {
       patch({ cutout: await removeBackground(current.crop, tolerance), tolerance });
-    } catch /* istanbul ignore next -- @preserve: pieces are images this App cropped itself */ {
+    } catch {
+      /* istanbul ignore next -- @preserve: pieces are images this App cropped itself */
       showNotice('Could not remove the background from that piece.');
     }
     setBusy(null);
@@ -87,7 +91,8 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
     try {
       await saveQuickLook(await composeFit(twinPhoto, fitLayers()));
       showNotice('Saved to your lookbook.');
-    } catch /* istanbul ignore next -- @preserve: only fails if the device runs out of memory */ {
+    } catch {
+      /* istanbul ignore next -- @preserve: only fails if the device runs out of memory */
       showNotice('Could not save that look — try again.');
     }
     setBusy(null);
@@ -102,7 +107,8 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
       document.body.appendChild(a);
       a.click();
       a.remove();
-    } catch /* istanbul ignore next -- @preserve: only fails if the device runs out of memory */ {
+    } catch {
+      /* istanbul ignore next -- @preserve: only fails if the device runs out of memory */
       showNotice('Could not make the image — try again.');
     }
     setBusy(null);
@@ -243,7 +249,7 @@ export default function QuickFit({ garments, twinPhoto }: { garments: GarmentPic
           <label className="flex items-center gap-1.5">
             <input
               type="checkbox"
-              checked={cur.cutout != null}
+              checked={cur.cutout != null || busy === 'cutout'} // ticks at once, while the cut-out is made
               disabled={busy === 'cutout'}
               onChange={(e) => void setCutout(e.target.checked)}
             />

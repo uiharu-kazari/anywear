@@ -707,19 +707,25 @@ test.describe('stylist verdict + lookbook', () => {
   });
 });
 
-/** Make data: image decoding slow, as on a slow device saving lookbook images. */
-async function slowDecoding(anna: AnnaApp) {
-  await anna.ui.locator('body').evaluate(() => {
+/** Make off-screen data: image decoding slow, as on a slow device saving
+ * lookbook images. Images on the page still show at once, so a look on stage
+ * is ready while it is still being saved. */
+async function slowDecoding(anna: AnnaApp, ms = 800) {
+  await anna.ui.locator('body').evaluate((_body, ms) => {
     const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
       configurable: true,
       get: desc.get,
       set(v: string) {
-        if (String(v).startsWith('data:')) setTimeout(() => desc.set!.call(this, v), 800);
-        else desc.set!.call(this, v);
+        if (!String(v).startsWith('data:')) return desc.set!.call(this, v);
+        // React sets src before it attaches the element; look once it had the chance.
+        setTimeout(() => {
+          if (this.isConnected) desc.set!.call(this, v);
+          else setTimeout(() => desc.set!.call(this, v), ms);
+        }, 50);
       },
     });
-  });
+  }, ms);
 }
 
 // What a reviewer does with their own files and an impatient mouse.
@@ -930,7 +936,8 @@ test.describe('review hardening', () => {
     await ui.getByRole('button', { name: /Ask again for the office/ }).click();
     await expect(ui.locator('p', { hasText: /✕\s+Skip it/ })).toBeVisible();
     await expect(entries(book)).toHaveCount(1);
-    await expect(book.getByText('✕')).toHaveCount(1);
+    // Count the verdict glyph on the entry itself: each entry's delete button is a ✕ too.
+    await expect(entries(book).getByText('✕')).toHaveCount(1);
     await expect(book.getByText('✓')).toHaveCount(0);
   });
 
@@ -994,8 +1001,15 @@ test.describe('review hardening', () => {
       await judging.wait();
       return llmText(JSON.stringify(VERDICT));
     };
-    await slowDecoding(anna);
-    await tryOnBlazer(anna);
+    anna.host.llm.garments = () => llmText(JSON.stringify(GARMENT_ONE));
+    await openSample(anna, 'Blazer product shot');
+    await findClothes(anna);
+    await expect(ui.getByRole('img', { name: 'Camel blazer layer' })).toBeVisible();
+    // The try-on look starts saving the moment it is made, so saving must be
+    // slow enough for both verdicts to land while it is still going on.
+    await slowDecoding(anna, 2000);
+    await realTryOn(anna);
+    await expect(ui.getByRole('img', { name: 'You wearing Camel blazer' })).toBeVisible();
     await askStylist(anna);
     judging.open();
     await expect(ui.getByText('87/100')).toBeVisible();
@@ -1004,7 +1018,7 @@ test.describe('review hardening', () => {
     await ui.getByRole('button', { name: /Ask again for the office/ }).click();
     await expect(ui.getByText('The stylist stepped away.')).toBeVisible();
     await expect(book.getByText('✓')).toHaveCount(1);
-    await anna.page.waitForTimeout(1200);
+    await anna.page.waitForTimeout(3000);
     await expect(entries(book)).toHaveCount(1);
     await expect(book.getByText('✓')).toHaveCount(1);
   });
