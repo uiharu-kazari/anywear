@@ -118,9 +118,12 @@ test.describe('welcome', () => {
 
     // Replace the twin from the studio (and a cancelled pick changes nothing).
     const twinInput = ui.getByLabel('Full-body photo');
+    const shown = ui.getByRole('img', { name: 'Your full-body photo' });
+    const before = (await shown.getAttribute('src'))!;
     await twinInput.setInputFiles([]);
     await twinInput.setInputFiles(fixture('landscape.jpg'));
-    await expect.poll(() => anna.host.count('upload.inline')).toBe(2);
+    await expect(shown).not.toHaveAttribute('src', before);
+    expect(anna.host.count('upload.inline')).toBe(0); // no AI asked for, nothing uploaded
   });
 
   test('demo persona shows a setting-up state while samples load', async ({ anna, page }) => {
@@ -387,13 +390,13 @@ test.describe('try-on', () => {
     expect(host.count('image.generate')).toBe(1);
   });
 
-  test('first upload fails → try-on uploads the twin; expired key → re-upload', async ({ anna, host }) => {
-    host.on('upload.inline', () => reject('APP_ERR_UPLOAD', 'upload down'));
+  test('the twin is uploaded by the first try-on, not before; expired key → re-upload', async ({ anna, host }) => {
     await enterStudio(anna);
-    host.off('upload.inline');
+    await anna.page.waitForTimeout(300);
+    expect(host.count('upload.inline')).toBe(0); // nothing leaves before the user asks
 
     await tryOnBlazer(anna);
-    expect(host.count('upload.inline')).toBe(3); // failed twin, twin again, garment
+    expect(host.count('upload.inline')).toBe(2); // twin, garment
     expect(host.count('upload.confirm')).toBe(0);
 
     // Second try-on reuses the stored key; when it can't be refreshed, re-upload.
@@ -401,13 +404,13 @@ test.describe('try-on', () => {
     await anna.ui.getByRole('button', { name: 'Try another' }).click();
     await tryOnBlazer(anna);
     expect(host.count('upload.confirm')).toBe(1);
-    expect(host.count('upload.inline')).toBe(5);
+    expect(host.count('upload.inline')).toBe(4);
 
     // And with a fresh key, no re-upload.
     host.off('upload.confirm');
     await anna.ui.getByRole('button', { name: 'Try another' }).click();
     await tryOnBlazer(anna);
-    expect(host.count('upload.inline')).toBe(6);
+    expect(host.count('upload.inline')).toBe(5);
     const gen = host.calls.filter((c) => c.method === 'generate').at(-1)!.args;
     expect(gen.reference_image_urls[0]).toContain('?fresh');
     expect(gen.aspect_ratio).toBe('3:4');
@@ -482,20 +485,8 @@ test.describe('try-on', () => {
   });
 
   test('replacing the twin mid-flight keeps the newer photo and drops the old try-on', async ({ anna, host }) => {
-    // Twin upload still running when the twin is replaced.
-    const upload = gate();
-    host.on('upload.inline', async () => {
-      await upload.wait();
-      return ok({ r2_key: 'r2/slow', download_url: 'https://cdn.test/u/slow.jpg' });
-    });
     await enterStudio(anna);
     const twinInput = anna.ui.getByLabel('Full-body photo');
-    await tab(anna, YOU);
-    await twinInput.setInputFiles(fixture('landscape.jpg'));
-    await expect.poll(() => host.count('upload.inline')).toBe(2);
-    upload.open();
-    host.off('upload.inline');
-    await tab(anna, 'The look');
 
     // Try-on still generating when the twin is replaced.
     const generating = gate();
@@ -507,7 +498,6 @@ test.describe('try-on', () => {
     await expect(anna.ui.getByText('Fitting camel blazer on you…')).toBeVisible();
     await tab(anna, YOU);
     await twinInput.setInputFiles(sample('person.png'));
-    await expect.poll(() => host.count('upload.inline')).toBeGreaterThanOrEqual(4);
     await tab(anna, 'The look');
     // The try-on made for the old photo is dropped, not shown next to the new one.
     await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
@@ -562,7 +552,7 @@ test.describe('stylist verdict + lookbook', () => {
 
     // Ask again → a "maybe" with no pairing, unknown score, no harmony note.
     host.llm.verdict = () => llmText(JSON.stringify({ verdict: 'maybe', score: 'high', headline: 'Close, but not quite.', reasons: 'n/a', pairing: [] }));
-    await ui.getByRole('button', { name: 'Ask again · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Ask again · est. 1 Energy' }).click();
     await expect(ui.locator('p', { hasText: /≈\s+Maybe/ })).toBeVisible();
     await expect(ui.getByText('50/100')).toBeVisible();
     await expect(ui.getByText('Complete it')).toHaveCount(0);
@@ -574,13 +564,13 @@ test.describe('stylist verdict + lookbook', () => {
     let calls = host.count('llm.complete');
     await ui.getByRole('button', { name: 'the office' }).click();
     expect(host.count('llm.complete')).toBe(calls);
-    await ui.getByRole('button', { name: 'Ask again for the office · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Ask again for the office · est. 1 Energy' }).click();
     await expect(ui.getByText('The stylist stepped away.')).toBeVisible();
 
     host.llm.verdict = () => llmText(JSON.stringify({ ...VERDICT, verdict: 'skip', score: 140 }));
     await ui.getByPlaceholder('or type your own…').fill('a gallery opening');
     await ui.getByRole('button', { name: 'Set', exact: true }).click();
-    await ui.getByRole('button', { name: 'Ask again · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Ask again · est. 1 Energy' }).click();
     await expect(ui.locator('p', { hasText: /✕\s+Skip it/ })).toBeVisible();
     await expect(ui.getByText('100/100')).toBeVisible();
     await expect(ui.getByText('for a gallery opening', { exact: true })).toBeVisible();
@@ -640,7 +630,7 @@ test.describe('stylist verdict + lookbook', () => {
 
     // Re-judging a look whose verdict failed updates its entry, never duplicates it.
     await ui.getByRole('button', { name: 'the office' }).click();
-    await ui.getByRole('button', { name: 'Ask again · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Ask again · est. 1 Energy' }).click();
     await expect(ui.getByText('The stylist stepped away.')).toBeVisible();
     await expect(entries(book)).toHaveCount(2);
 
@@ -1078,17 +1068,6 @@ test.describe('review hardening', () => {
     await expect(ui.getByTestId('frame-canvas')).toHaveCount(0);
     expect(host.count('llm.complete')).toBe(0);
     await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
-  });
-
-  test('double-clicking Enter uploads the photo once', async ({ anna, host }) => {
-    await anna.open();
-    const ui = anna.ui;
-    await ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await ui.getByLabel('Full-body photo').setInputFiles(sample('person.png'));
-    await ui.getByRole('button', { name: 'Enter the fitting room' }).dblclick();
-    await expect(ui.getByText('Drop any screenshot')).toBeVisible();
-    await anna.page.waitForTimeout(300);
-    expect(host.count('upload.inline')).toBe(1);
   });
 
   test('Anna errors a reviewer can hit read as plain sentences', async ({ anna, host }) => {

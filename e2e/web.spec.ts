@@ -1,6 +1,6 @@
 // Self-hosted web build: the same UI on our own server's /api (YouCam + Gemini).
 
-import { GARMENT_ONE, VERDICT, expect, test, type WebApp } from './support/harness';
+import { GARMENT_ONE, VERDICT, expect, sample, test, type WebApp } from './support/harness';
 
 /** Open one of the panel's two tabs. */
 const tab = (app: { ui: WebApp['ui'] }, name: 'The look' | 'You & your skin') => app.ui.getByRole('tab', { name }).click();
@@ -237,4 +237,15 @@ test('Start fresh while a screenshot is being read (web)', async ({ web, webApi 
   release();
   await web.page.waitForTimeout(500);
   expect(webApi.count('POST /api/vto/start')).toBe(0);
+});
+
+test('double-clicking Enter uploads the photo once', async ({ web, webApi, page }) => {
+  await web.open();
+  const ui = web.ui;
+  await ui.getByRole('button', { name: 'Use my own photos' }).click();
+  await ui.getByLabel('Full-body photo').setInputFiles(sample('person.png'));
+  await ui.getByRole('button', { name: 'Enter the fitting room' }).dblclick();
+  await expect(ui.getByText('Drop any screenshot')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(webApi.count('POST /api/upload')).toBe(1);
 });

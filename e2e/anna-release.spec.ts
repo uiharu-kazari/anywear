@@ -40,14 +40,14 @@ test.describe('Anna edition · fresh install, full flow', () => {
     await ui.getByRole('button', { name: 'Redraw the box' }).click();
 
     // Opt-in AI: find the pieces → pick one → confirmed try-on → ask the stylist.
-    await ui.getByRole('button', { name: 'Find the clothes with AI · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Find the clothes with AI · est. 1 Energy' }).click();
     await expect(ui.getByText(`Found ${GARMENTS_TWO.length} pieces`)).toBeVisible();
     await ui.getByRole('button', { name: 'Sage slip dress' }).click();
-    await ui.getByRole('button', { name: 'Realistic AI try-on · est. 12 Energy' }).click();
-    await expect(ui.getByRole('dialog', { name: 'Make a realistic try-on?' })).toContainText('Estimated cost: 12 Energy');
+    await ui.getByRole('button', { name: 'Realistic AI try-on · est. 31 Energy' }).click();
+    await expect(ui.getByRole('dialog', { name: 'Make a realistic try-on?' })).toContainText('Estimated cost: 31 Energy');
     await ui.getByRole('button', { name: 'Make it' }).click();
     await expect(ui.getByRole('img', { name: 'You wearing Sage slip dress' })).toBeVisible();
-    await ui.getByRole('button', { name: 'Ask the stylist · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Ask the stylist · est. 1 Energy' }).click();
     await expect(ui.getByText('Wear it', { exact: false }).first()).toBeVisible();
     await expect(ui.getByText('87/100')).toBeVisible();
     await expect(ui.getByRole('region', { name: 'Lookbook' })).toBeVisible();

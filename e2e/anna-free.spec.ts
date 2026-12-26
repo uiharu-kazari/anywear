@@ -253,7 +253,7 @@ test.describe('free core', () => {
     host.llm.garments = () => llmText('[]');
     await screenshot(anna, fixture('shirt-on-white.png'));
     expect(host.count('llm.complete')).toBe(0);
-    await ui.getByRole('button', { name: 'Find the clothes with AI · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Find the clothes with AI · est. 1 Energy' }).click();
     await expect(ui.getByText('or draw a box around the piece yourself', { exact: false })).toBeVisible();
     await ui.getByRole('button', { name: 'Draw a box instead' }).click();
     await expect(ui.getByTestId('frame-canvas')).toBeVisible();
@@ -437,16 +437,16 @@ test.describe('AI steps show their Energy and wait for a yes', () => {
     const ui = anna.ui;
     await expect(ui.getByText('The AI find, try-on, skin read and stylist are optional', { exact: false })).toBeVisible();
     await tab(anna, YOU);
-    await expect(ui.getByRole('button', { name: 'Read my skin · est. 4 Energy' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Read my skin · est. 1 Energy' })).toBeVisible();
     await tab(anna, 'The look');
     await useWhole(anna, fixture('shirt-on-white.png'));
 
-    const tryOn = ui.getByRole('button', { name: 'Realistic AI try-on · est. 12 Energy' });
+    const tryOn = ui.getByRole('button', { name: 'Realistic AI try-on · est. 31 Energy' });
     const dialog = ui.getByRole('dialog', { name: 'Make a realistic try-on?' });
 
     // Not now, Escape (other keys do nothing) and a click outside all cancel.
     await tryOn.click();
-    await expect(dialog).toContainText('Estimated cost: 12 Energy');
+    await expect(dialog).toContainText('Estimated cost: 31 Energy');
     await dialog.getByText('The quick fit stays free.', { exact: false }).click(); // inside: stays open
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Not now' }).click();
@@ -475,7 +475,7 @@ test.describe('AI steps show their Energy and wait for a yes', () => {
     // stylist waits to be asked.
     const book = ui.getByRole('region', { name: 'Lookbook' });
     await expect(book.getByRole('img', { name: 'Try-on: Top' })).toBeVisible();
-    await expect(ui.getByRole('button', { name: 'Ask the stylist · est. 3 Energy' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Ask the stylist · est. 1 Energy' })).toBeVisible();
     expect(host.count('llm.complete')).toBe(0);
   });
 
@@ -497,7 +497,7 @@ test.describe('AI steps show their Energy and wait for a yes', () => {
     // A new occasion offers a new verdict, with its cost; nothing runs by itself.
     await ui.getByRole('button', { name: 'a first date' }).click();
     expect(host.count('llm.complete')).toBe(1);
-    await ui.getByRole('button', { name: 'Ask again for a first date · est. 3 Energy' }).click();
+    await ui.getByRole('button', { name: 'Ask again for a first date · est. 1 Energy' }).click();
     await expect(ui.getByText('for a first date', { exact: true })).toBeVisible();
     expect(host.count('llm.complete')).toBe(2);
 
@@ -505,7 +505,7 @@ test.describe('AI steps show their Energy and wait for a yes', () => {
     host.llm.verdict = () => reject('APP_ERR_INTERNAL', 'busy');
     await ui.getByRole('button', { name: 'a night out' }).click();
     await ui.getByRole('button', { name: /Ask again for a night out/ }).click();
-    await expect(ui.getByRole('button', { name: 'Ask again · est. 3 Energy' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Ask again · est. 1 Energy' })).toBeVisible();
   });
 });
 

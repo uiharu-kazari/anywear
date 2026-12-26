@@ -128,10 +128,8 @@ export const annaApi = {
   skinRead: (selfieDataUrl: string): Promise<SkinOutput[]> =>
     llmJSON({ prompt: SKIN_READ_PROMPT, shape: SKIN_READ_JSON_SHAPE, image: selfieDataUrl, parse: validateSkinRead, maxTokens: 512 }),
 
-  /** Upload the twin photo once; the returned key is durable. */
-  uploadTwin: async (dataUrl: string) => (await uploadDataUrl(dataUrl, 'twin.jpg')).r2Key,
-
-  /** Virtual try-on via Anna image generation (person + garment references). */
+  /** Virtual try-on via Anna image generation (person + garment references).
+   * The first one uploads the twin photo; its key is durable and reused. */
   tryOn: async (opts: {
     twinKey: string | null;
     twinPhoto: string;

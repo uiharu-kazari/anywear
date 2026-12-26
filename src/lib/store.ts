@@ -252,10 +252,11 @@ export const useStore = create<AnywearState>()(
           verdict: null,
           verdictStatus: 'idle',
         }));
+        // Anna: the photo is handed to Anna's AI storage only when the user
+        // confirms a realistic try-on (see annaApi.tryOn), never on arrival.
+        if (IS_ANNA) return;
         try {
-          const fileId = IS_ANNA
-            ? await live(annaApi.uploadTwin(stored))
-            : (await live(api.uploadPhoto(base64Of(dataUrl), 'image/jpeg', 'twin.jpg'))).fileId;
+          const { fileId } = await live(api.uploadPhoto(base64Of(dataUrl), 'image/jpeg', 'twin.jpg'));
           // Only keep this fileId if the twin hasn't been replaced again meanwhile.
           if (get().twinPhoto === stored) set({ twinFileId: fileId });
         } catch {
