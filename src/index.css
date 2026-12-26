@@ -11,14 +11,15 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-porcelain: #f6f4f1;
+  --color-porcelain: #f1f0ec;
   --color-paper: #fdfcfa;
   --color-ink: #221f1c;
-  --color-ink-soft: #6b655e;
-  --color-line: #e4dfd8;
+  --color-ink-soft: #625d56;
+  --color-line: #e2ded7;
   --color-sage: #6f8a6b;
   --color-sage-deep: #4c6349;
-  --color-sage-tint: #e6ecE2;
+  --color-sage-tint: #e6ece2;
+  --color-sage-ink: #33472f;
   --color-blush: #c08064;
   --color-blush-deep: #9d5a40;
   --color-blush-tint: #f3e4db;
@@ -40,34 +41,280 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* mono garment-tag label */
+/* The mono type belongs to the hang-tag (the stylist verdict) and to numbers. */
 .tag-label {
   font-family: var(--font-tag);
-  font-size: 0.66rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 0.75rem;
   color: var(--color-ink-soft);
 }
 
-/* scan shimmer while an AI task runs */
-@keyframes scanline {
-  0% {
-    top: -12%;
+/* --- Controls ------------------------------------------------------------- */
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1.125rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 0.875rem;
+    line-height: 1.15;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 0.16s,
+      border-color 0.16s,
+      color 0.16s,
+      transform 0.1s;
   }
-  100% {
-    top: 104%;
+  .btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+  .btn-main {
+    background: var(--color-ink);
+    color: #fff;
+  }
+  .btn-main:hover:not(:disabled) {
+    background: #46413c;
+  }
+  .btn-line {
+    border-color: rgb(34 31 28 / 0.22);
+    background: var(--color-paper);
+  }
+  .btn-line:hover:not(:disabled) {
+    border-color: var(--color-ink);
+  }
+  /* Spends Energy: always sage, always with its cost beside the words. */
+  .btn-ai {
+    justify-content: space-between;
+    background: var(--color-sage-tint);
+    color: var(--color-sage-ink);
+  }
+  .btn-ai:hover:not(:disabled) {
+    background: #d9e3d3;
+  }
+  .btn-small {
+    min-height: 2.125rem;
+    padding: 0.3rem 0.875rem;
+    font-size: 0.8125rem;
+  }
+  .btn-quiet {
+    color: var(--color-ink-soft);
+    font-size: 0.8125rem;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .btn-quiet:hover {
+    color: var(--color-ink);
+    text-decoration: underline;
+  }
+  .chip {
+    border: 1px solid var(--color-line);
+    border-radius: 999px;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    cursor: pointer;
+    transition:
+      border-color 0.16s,
+      background-color 0.16s;
+  }
+  .chip:hover {
+    border-color: rgb(34 31 28 / 0.4);
+  }
+  .chip[aria-pressed='true'] {
+    border-color: var(--color-sage-deep);
+    background: var(--color-sage-deep);
+    color: #fff;
+  }
+  /* A floating control on the photo. */
+  .on-photo {
+    background: rgb(253 252 250 / 0.92);
+    box-shadow: 0 1px 2px rgb(34 31 28 / 0.12), 0 4px 14px rgb(34 31 28 / 0.1);
+  }
+  .field {
+    min-height: 2.5rem;
+    width: 100%;
+    border: 1px solid rgb(34 31 28 / 0.18);
+    border-radius: 0.75rem;
+    background: #fff;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.875rem;
+  }
+  .field::placeholder {
+    color: #77716a;
+  }
+  .heading {
+    font-size: 0.875rem;
+    font-weight: 500;
   }
 }
-.scanline::after {
+
+:where(button, a, input, label, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-sage-deep);
+  outline-offset: 2px;
+}
+
+/* Sliders: a hairline track filled up to the thumb (--at, 0-100%). */
+input[type='range'].slider {
+  appearance: none;
+  width: 100%;
+  height: 1.75rem;
+  background: transparent;
+  cursor: pointer;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--color-ink) var(--at), #d8d3cb var(--at));
+}
+.slider::-moz-range-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--color-ink) var(--at), #d8d3cb var(--at));
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7.5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1.5px solid var(--color-ink);
+  box-shadow: 0 1px 3px rgb(34 31 28 / 0.2);
+  transition: transform 0.12s;
+}
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1.5px solid var(--color-ink);
+}
+.slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+/* Switches are checkboxes underneath. */
+input[type='checkbox'].switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 1.375rem;
+  border-radius: 999px;
+  background: #cfc9c0;
+  cursor: pointer;
+  transition: background-color 0.18s;
+}
+.switch::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
-  top: -12%;
-  height: 10%;
-  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.75), transparent);
-  animation: scanline 2.1s ease-in-out infinite;
+  top: 3px;
+  left: 3px;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(34 31 28 / 0.3);
+  transition: transform 0.18s cubic-bezier(0.3, 0.8, 0.4, 1);
+}
+:where(input).switch[type='checkbox']:checked {
+  background: var(--color-sage-deep);
+}
+.switch:checked::after {
+  transform: translateX(0.875rem);
+}
+.switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbc5bc transparent;
+}
+
+/* --- The stage ------------------------------------------------------------- */
+
+/* The photo melts into the stage behind it, which carries on its backdrop. */
+.melt {
+  mask-image: linear-gradient(to right, transparent, #000 17%, #000 83%, transparent);
+}
+
+/* The cloth's shadow on the body. Keep in step with composeFit in lib/image. */
+.fit-cut {
+  filter: drop-shadow(0 0.4cqw 0.6cqw rgb(24 20 16 / 0.34));
+}
+
+/* A new piece settles onto the body. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    translate: 0 -2.5%;
+    scale: 1.025;
+  }
+}
+.settle {
+  animation: settle 0.42s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* The handles show while the pointer is over the stage, and for a moment when a
+ * piece is new; otherwise the look is left to be looked at. */
+@keyframes linger {
+  0%,
+  80% {
+    opacity: 1;
+  }
+}
+.handles {
+  opacity: 0;
+  transition: opacity 0.25s;
+  animation: linger 3s ease-out;
+}
+.stage:hover .handles {
+  opacity: 1;
+}
+@media (hover: none) {
+  .handles {
+    opacity: 1;
+  }
+}
+
+/* A slow pass of light while an AI task runs. */
+@keyframes sheen {
+  from {
+    transform: translateX(-60%) skewX(-12deg);
+  }
+  to {
+    transform: translateX(260%) skewX(-12deg);
+  }
+}
+.sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  background: linear-gradient(to right, transparent, rgb(255 255 255 / 0.32), transparent);
+  animation: sheen 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
   pointer-events: none;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rise {
+  animation: rise 0.28s ease-out;
 }
 
 /* hang-tag swing-in */
@@ -80,41 +327,23 @@ body {
     transform: rotate(-0.5deg) translateY(0);
     opacity: 1;
   }
+  78% {
+    transform: rotate(1.2deg) translateY(0);
+  }
   100% {
-    transform: rotate(-2deg) translateY(0);
+    transform: none;
   }
 }
+/* Swings in on its string, then hangs straight so its text stays sharp. */
 .tag-swing {
-  animation: tagswing 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-  transform: rotate(-2deg);
-}
-
-/* soft reveal for the mirror result */
-@keyframes mirror-reveal {
-  from {
-    opacity: 0;
-    filter: brightness(1.35) saturate(0.7);
-  }
-  to {
-    opacity: 1;
-    filter: brightness(1) saturate(1);
-  }
-}
-.mirror-reveal {
-  animation: mirror-reveal 0.9s ease-out both;
+  animation: tagswing 0.8s cubic-bezier(0.3, 0.6, 0.4, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .scanline::after,
-  .tag-swing,
-  .mirror-reveal {
-    animation: none;
-  }
+  .settle,
+  .sheen::after,
+  .rise,
   .tag-swing {
-    transform: rotate(-2deg);
-    opacity: 1;
-  }
-  .mirror-reveal {
-    opacity: 1;
+    animation: none;
   }
 }

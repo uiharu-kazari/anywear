@@ -2,9 +2,13 @@
 
 import { GARMENT_ONE, VERDICT, expect, test, type WebApp } from './support/harness';
 
+/** Open one of the panel's two tabs. */
+const tab = (app: { ui: WebApp['ui'] }, name: 'The look' | 'You & your skin') => app.ui.getByRole('tab', { name }).click();
+const YOU = 'You & your skin';
+
 async function enterStudio(web: WebApp) {
   await web.open();
-  await web.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+  await web.ui.getByRole('button', { name: 'Try it with our model' }).click();
   await expect(web.ui.getByText('Drop any screenshot')).toBeVisible();
 }
 
@@ -27,16 +31,17 @@ function runningFor(n: number, done: object) {
 test('full flow on the web build, restored after reload', async ({ web, webApi, page }) => {
   await web.open();
   const ui = web.ui;
-  await expect(ui.getByText('Powered by YouCam Skin AI · Apparel VTO · Gemini')).toBeVisible();
+  await expect(ui.getByText('Powered by YouCam Skin AI, Apparel VTO and Gemini.')).toBeVisible();
   await ui.getByRole('button', { name: 'Use my own photos' }).click();
   await expect(ui.getByText("Photos are sent to Perfect Corp's YouCam AI", { exact: false })).toBeVisible();
   await ui.getByRole('button', { name: 'Back' }).click();
-  await ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+  await ui.getByRole('button', { name: 'Try it with our model' }).click();
   await expect(ui.getByText('412 youcam units')).toBeVisible();
-  await expect(ui.getByText('youcam skin ai + apparel vto · gemini styling brain · not medical advice')).toBeVisible();
+  await expect(ui.getByText('YouCam Skin AI and Apparel VTO, styled by Gemini.')).toBeVisible();
   expect(webApi.calls.find((c) => c.path === '/api/upload')!.body.name).toBe('twin.jpg');
 
   // Skin: one running poll, then scores with masks, skin type and age.
+  await tab(web, YOU);
   await expect(ui.getByText('Seven concerns, scored by YouCam Skin AI in seconds.')).toBeVisible();
   webApi.set('GET /api/skin/status', (() => {
     let polls = 0;
@@ -58,9 +63,10 @@ test('full flow on the web build, restored after reload', async ({ web, webApi, 
             },
           };
   })());
-  await ui.getByRole('button', { name: 'Read my skin' }).click();
+  await tab(web, YOU);
+  await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
   await expect(ui.getByText('Reading your skin…')).toBeVisible();
-  await expect(ui.getByText(/type · combination\s+·\s+skin age · 27/)).toBeVisible({ timeout: 8_000 });
+  await expect(ui.getByText('Skin type: combination · Skin age: 27')).toBeVisible({ timeout: 8_000 });
   expect(webApi.calls.find((c) => c.path === '/api/skin/brief')!.body.concerns).toEqual([
     { type: 'redness', raw_score: 40, ui_score: 64 },
     { type: 'oiliness', raw_score: 55, ui_score: 71 },
@@ -71,13 +77,13 @@ test('full flow on the web build, restored after reload', async ({ web, webApi, 
   webApi.proxyStatus = (u) => (u.includes('broken') ? 502 : 200);
   await ui.getByRole('button', { name: /Redness/ }).click();
   await expect(ui.getByRole('button', { name: 'Redness ✕' })).toBeVisible();
-  await expect(ui.getByRole('img', { name: 'Your selfie' })).toHaveAttribute('src', /image-proxy/);
+  await expect(ui.getByRole('img', { name: 'Redness areas' })).toHaveAttribute('src', /image-proxy/);
   await ui.getByRole('button', { name: 'Redness ✕' }).click();
-  await expect(ui.getByRole('img', { name: 'Your selfie' })).toHaveAttribute('src', /^data:/);
+  await expect(ui.getByRole('img', { name: 'Redness areas' })).toHaveCount(0);
   await ui.getByRole('button', { name: /Oil balance/ }).click();
-  await expect(ui.getByRole('img', { name: 'Your selfie' })).toHaveAttribute('src', /^data:/);
   await expect(ui.getByRole('button', { name: 'Oil balance ✕' })).toHaveCount(0);
   webApi.proxyStatus = () => 200;
+  await tab(web, 'The look');
 
   // Screenshot → pick → try-on (polls, no confirmation on the web) → verdict.
   webApi.set('GET /api/vto/status', runningFor(1, { status: 'success', url: 'https://yce.test/vto.jpg' }));
@@ -99,6 +105,7 @@ test('full flow on the web build, restored after reload', async ({ web, webApi, 
   // Reload: everything comes back from localStorage.
   await page.waitForTimeout(100);
   await web.reopen();
+  await tab(web, YOU);
   await expect(ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible();
   await expect(ui.getByRole('region', { name: 'Lookbook' }).locator('button[title]')).toHaveCount(1);
 });
@@ -127,7 +134,8 @@ test('server failures on the web build', async ({ web, webApi }) => {
 
   // Skin: start refused, then the task errors with and without a reason, then no output.
   webApi.set('POST /api/skin/start', () => ({ status: 400, json: { error: 'Selfie too dark' } }));
-  await ui.getByRole('button', { name: 'Read my skin' }).click();
+  await tab(web, YOU);
+  await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
   await expect(ui.getByText('Selfie too dark')).toBeVisible();
   webApi.set('POST /api/skin/start', () => ({ json: { taskId: 'skin/2' } }));
   webApi.set('GET /api/skin/status', () => ({ json: { status: 'error', error: 'No face found' } }));
@@ -146,6 +154,7 @@ test('server failures on the web build', async ({ web, webApi }) => {
   expect(webApi.calls.some((c) => c.path === '/api/skin/status/skin%2F2')).toBe(true);
 
   // Detection error.
+  await tab(web, 'The look');
   webApi.set('POST /api/garments/detect', () => ({ status: 500, json: { error: 'Gemini quota' } }));
   await ui.getByRole('button', { name: 'Street-style photo' }).click();
   await ui.getByRole('button', { name: 'Find the clothes with AI', exact: true }).click();
@@ -204,7 +213,8 @@ test('a skin read that never finishes times out', async ({ web, webApi, page }) 
   await page.clock.install();
   await enterStudio(web);
   webApi.set('GET /api/skin/status', () => ({ json: { status: 'running' } }));
-  await web.ui.getByRole('button', { name: 'Read my skin' }).click();
+  await tab(web, YOU);
+  await web.ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
   await expect.poll(() => webApi.count('GET /api/skin/status')).toBe(1);
   await page.clock.fastForward('03:05');
   await expect(web.ui.getByText('The AI task timed out — try again.')).toBeVisible();
@@ -220,10 +230,10 @@ test('Start fresh while a screenshot is being read (web)', async ({ web, webApi 
   });
   await web.ui.getByRole('button', { name: 'Blazer product shot' }).click();
   await web.ui.getByRole('button', { name: 'Find the clothes with AI', exact: true }).click();
-  await expect(web.ui.getByText('reading the look…')).toBeVisible();
+  await expect(web.ui.getByText('Reading the look…')).toBeVisible();
   await web.ui.getByRole('button', { name: 'Start fresh' }).click();
   await web.ui.getByRole('button', { name: /Click again to clear/ }).click();
-  await expect(web.ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+  await expect(web.ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
   release();
   await web.page.waitForTimeout(500);
   expect(webApi.count('POST /api/vto/start')).toBe(0);

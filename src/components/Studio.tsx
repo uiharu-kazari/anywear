@@ -1,23 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { IS_ANNA } from '../lib/anna';
 import { useStore } from '../lib/store';
 import { api } from '../lib/api';
-import TwinPanel from './TwinPanel';
-import SkinPanel from './SkinPanel';
 import MirrorStage from './MirrorStage';
-import VerdictTag from './VerdictTag';
-import Lookbook from './Lookbook';
-import ColorMatch from './ColorMatch';
-import Closet from './Closet';
+import Rail, { Compare, ComparePanel } from './Rail';
+import You from './You';
+import { PanelSlots } from './ui';
 
 const RESET_ARM_MS = 4000;
-const OCCASIONS = ['a regular day out', 'the office', 'a first date', 'a job interview', 'a wedding guest look', 'a night out'];
 
+/** The fitting room: your photo fills the stage, the side panel holds whatever
+ * the current step needs, and the closet and lookbook hang on the left. */
 export default function Studio() {
-  const { occasion, setOccasion, submitScreenshot, readImage, resetAll, stage } = useStore();
+  const { submitScreenshot, readImage, resetAll, stage, lookbook, openLookbookEntry } = useStore();
   const [units, setUnits] = useState<number | null>(null);
-  const [custom, setCustom] = useState('');
   const [armReset, setArmReset] = useState(false);
+  const [tab, setTab] = useState<'look' | 'you'>('look');
+  const [comparing, setComparing] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const [body, setBody] = useState<HTMLElement | null>(null);
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const slots = useMemo(() => ({ body, foot }), [body, foot]);
 
   // An armed "Start fresh" disarms itself if not confirmed within a few seconds.
   useEffect(() => {
@@ -31,6 +35,16 @@ export default function Studio() {
     if (!IS_ANNA) api.credits().then((r) => setUnits(r.units)).catch(() => {});
   }, [stage.phase]);
 
+  // Whatever lands on stage (a paste, a closet piece, a finished try-on) brings its controls up.
+  useEffect(() => {
+    if (stage.phase !== 'empty') setTab('look');
+  }, [stage]);
+
+  // Each step starts at the top of the panel.
+  useEffect(() => {
+    body?.parentElement?.scrollTo(0, 0);
+  }, [body, stage.phase]);
+
   // Paste a screenshot anywhere in the studio.
   useEffect(() => {
     async function onPaste(e: ClipboardEvent) {
@@ -43,111 +57,111 @@ export default function Studio() {
     return () => window.removeEventListener('paste', onPaste);
   }, [submitScreenshot, readImage]);
 
+  const showing = comparing && lookbook.length > 1;
+
   return (
-    <div
-      className="min-h-dvh"
-      style={{ background: 'radial-gradient(120% 90% at 50% -10%, #fbfaf7 0%, #f6f4f1 55%, #efece7 100%)' }}
-    >
-      <header className="mx-auto flex max-w-7xl items-center justify-between px-5 pt-5 pb-2">
-        <p className="font-display text-2xl font-medium">
-          Any<span className="italic text-sage-deep">wear</span>
-        </p>
-        <div className="flex items-center gap-4">
-          {units !== null && <span className="tag-label">{units} youcam units</span>}
-          {/* In-page two-step confirm: Anna runs Apps in a sandboxed iframe where
-              window.confirm() is blocked (returns false without a dialog), so a
-              native dialog made this button a no-op. Never use native dialogs. */}
-          <button
-            type="button"
-            onClick={() => {
-              if (armReset) {
-                setArmReset(false);
-                resetAll();
-              } else {
-                setArmReset(true);
-              }
+    <PanelSlots.Provider value={slots}>
+      <div
+        className="grid min-h-dvh bg-paper md:h-dvh md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_380px]"
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={async (e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const dataUrl = await readImage(e.dataTransfer.files[0]);
+          if (dataUrl) submitScreenshot(dataUrl);
+        }}
+      >
+        <main className="relative flex min-w-0 flex-col md:min-h-0">
+          <div className="relative isolate max-md:aspect-[3/4] overflow-hidden stage bg-porcelain md:h-full md:min-h-0">
+            <MirrorStage />
+            {showing && <Compare picked={picked} />}
+            {dragOver && (
+              <div className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-2xl border-2 border-dashed border-white bg-ink/45">
+                <p className="font-display text-4xl font-medium text-white">Drop it here</p>
+              </div>
+            )}
+          </div>
+          <Rail
+            comparing={showing}
+            picked={picked}
+            onCompare={() => {
+              setComparing(true);
+              setPicked([]);
+              setTab('look');
             }}
-            aria-live="polite"
-            className={`text-xs underline-offset-2 hover:underline ${armReset ? 'font-medium text-brick' : 'text-ink-soft'}`}
-          >
-            {armReset ? 'Click again to clear photos, skin reading, closet & lookbook' : 'Start fresh'}
-          </button>
-        </div>
-      </header>
+            onPick={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2)))}
+          />
+        </main>
 
-      <main className="mx-auto grid max-w-7xl gap-4 overflow-x-clip px-5 pb-8 md:grid-cols-[250px_minmax(0,1fr)] md:items-start lg:grid-cols-[270px_minmax(0,1fr)_320px]">
-        <div className="order-2 flex flex-col gap-4 md:order-1">
-          <TwinPanel />
-          <SkinPanel />
-        </div>
-
-        <div className="order-1 md:sticky md:top-4 md:order-2 md:row-span-2 md:h-[calc(100dvh-110px)] lg:row-span-1">
-          <MirrorStage />
-        </div>
-
-        <div className="order-3 flex flex-col gap-4 md:col-start-1 lg:col-start-auto">
-          <section className="rounded-2xl border border-line bg-paper p-4">
-            <h2 className="tag-label mb-3">Dressing for</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {OCCASIONS.map((o) => (
-                <button
-                  key={o}
-                  type="button"
-                  onClick={() => {
-                    setOccasion(o);
-                    setCustom('');
-                  }}
-                  aria-pressed={occasion === o}
-                  className={`rounded-full border px-3 py-1.5 text-xs transition ${
-                    occasion === o
-                      ? 'border-sage-deep bg-sage-deep text-white'
-                      : 'border-line hover:border-ink/40'
-                  }`}
-                >
-                  {o}
-                </button>
-              ))}
-            </div>
-            <form
-              className="mt-2 flex gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (custom.trim()) setOccasion(custom.trim());
+        <aside className="flex min-w-0 flex-col border-line md:min-h-0 md:border-l">
+          <header className="flex items-center justify-between gap-4 px-6 pt-5 pb-3 [@media(max-height:700px)]:pt-3 [@media(max-height:700px)]:pb-1">
+            <p className="font-display text-[1.75rem] leading-none font-medium">
+              Any<span className="text-sage-deep italic">wear</span>
+            </p>
+            {units !== null && <span className="text-xs text-ink-soft">{units} youcam units</span>}
+            {/* In-page two-step confirm: Anna runs Apps in a sandboxed iframe where
+                window.confirm() is blocked (returns false without a dialog), so a
+                native dialog made this button a no-op. Never use native dialogs. */}
+            <button
+              type="button"
+              onClick={() => {
+                if (armReset) {
+                  setArmReset(false);
+                  resetAll();
+                } else {
+                  setArmReset(true);
+                }
               }}
+              aria-live="polite"
+              className={`btn-quiet text-right leading-snug ${armReset ? 'font-medium !text-brick' : ''}`}
             >
-              <input
-                value={custom}
-                onChange={(e) => setCustom(e.target.value)}
-                placeholder="or type your own…"
-                aria-label="Your own occasion"
-                className="min-w-0 flex-1 rounded-full border border-line bg-transparent px-3 py-1.5 text-xs outline-none focus:border-sage-deep"
-              />
-              <button type="submit" className="rounded-full border border-line px-3 py-1.5 text-xs hover:border-ink/40">
-                Set
+              {armReset ? 'Click again to clear photos, skin reading, closet & lookbook' : 'Start fresh'}
+            </button>
+          </header>
+
+          <div role="tablist" aria-label="Panel" className="flex gap-6 border-b border-line px-6 [@media(max-height:700px)]:gap-5">
+            {(['look', 'you'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={`-mb-px cursor-pointer border-b-2 pt-1 pb-2.5 text-sm transition ${
+                  tab === t ? 'border-ink font-medium' : 'border-transparent text-ink-soft hover:text-ink'
+                }`}
+              >
+                {t === 'look' ? 'The look' : 'You & your skin'}
               </button>
-            </form>
-          </section>
+            ))}
+          </div>
 
-          <ColorMatch />
-          <VerdictTag />
-        </div>
-      </main>
-
-      <div className="mx-auto max-w-7xl px-5 pb-10">
-        <div className="flex flex-col gap-4">
-          <Closet />
-          <Lookbook />
-        </div>
+          {/* The step stays mounted while the other tab is open, so nothing on stage is lost. */}
+          <div className={`thin-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 [@media(max-height:700px)]:py-4 ${tab === 'look' && !showing ? '' : 'hidden'}`}>
+            <div ref={setBody} />
+          </div>
+          <div ref={setFoot} className={tab === 'look' && !showing ? '' : 'hidden'} />
+          {tab === 'look' && showing && (
+            <ComparePanel
+              picked={picked}
+              onOpen={(e) => {
+                setComparing(false);
+                openLookbookEntry(e);
+              }}
+              onDone={() => setComparing(false)}
+            />
+          )}
+          {tab === 'you' && (
+            <div className="thin-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6">
+              <You />
+            </div>
+          )}
+        </aside>
       </div>
-
-      <footer className="mx-auto max-w-7xl px-5 pb-6">
-        <p className="tag-label">
-          {IS_ANNA
-            ? 'crop, quick fit, color match, closet & lookbook are free · ai skin read, try-on + stylist are optional and show their energy cost first'
-            : 'youcam skin ai + apparel vto · gemini styling brain'}{' '}
-          · not medical advice
-        </p>
-      </footer>
-    </div>
+    </PanelSlots.Provider>
   );
 }

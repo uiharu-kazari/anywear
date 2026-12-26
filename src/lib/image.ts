@@ -1,3 +1,5 @@
+import { cleanRim, cutGarment, neckOpening, readBody, SLOPE_AT, type Body, type Category } from './cutout';
+
 // Client-side image plumbing: downscaling for upload/storage and cropping
 // detected garments out of screenshots.
 
@@ -112,6 +114,16 @@ export interface FracRect {
   h: number;
 }
 
+/** Hand the user an image as a file. */
+export function saveFile(dataUrl: string, name: string) {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = `anywear-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 /** Crop a hand-drawn rectangle out of a screenshot (same output as an AI crop). */
 export function cropByRect(dataUrl: string, r: FracRect): Promise<string> {
   const box: [number, number, number, number] = [r.y * 1000, r.x * 1000, (r.y + r.h) * 1000, (r.x + r.w) * 1000];
@@ -158,48 +170,174 @@ function borderColor(d: ImageData): [number, number, number] {
 const dist2 = (data: Uint8ClampedArray, i: number, c: [number, number, number]) =>
   (data[i] - c[0]) ** 2 + (data[i + 1] - c[1]) ** 2 + (data[i + 2] - c[2]) ** 2;
 
+/** A garment cut out of its picture. The PNG keeps the picture's size, so it can
+ * be swapped with the original without moving; `box` is where the cloth is. */
+export interface Cut {
+  src: string;
+  box: FracRect;
+  /** False when the background was busy and the edge is a best guess. */
+  clean: boolean;
+  /** How wide the cloth is, as a share of the picture's width, a given way
+   * (0-1) down its box. */
+  widths: { waist: number; shoulder: number; bust: number; hip: number };
+  /** Where the middle of its top edge is (a skirt can hang off center). */
+  waistX: number;
+  /** Top of the cloth part way out along the shoulders, as `Body.shoulderY`. */
+  shoulderY: number;
+  /** The same with the inside of an open neck taken out, when it has one. */
+  openSrc: string | null;
+  /** What is left to see of it then. */
+  openTop: number;
+  /** The picture's height / width. */
+  ratio: number;
+}
+
 /**
- * Erase a plain backdrop around a garment: flood-fill from the image's edges
- * through every pixel close to the backdrop color and make it transparent.
- * `tolerance` is 0-100 (how far a pixel's color may be from the backdrop).
- * Returns a PNG data URL. Runs entirely on the device.
+ * Cut the garment out of its picture and make the rest transparent. `tolerance`
+ * is 0-100 (how far a pixel's color may be from the backdrop). Null when there
+ * is nothing believable to cut. Runs entirely on the device.
  */
-export async function removeBackground(src: string, tolerance: number): Promise<string> {
+export async function removeBackground(src: string, tolerance: number, category: Category): Promise<Cut | null> {
   const { canvas, ctx, data: img } = await pixelsOf(src, 900);
+  const cut = cutGarment(img, tolerance, category);
+  if (!cut) return null;
   const { width: w, height: h, data } = img;
-  const bg = borderColor(img);
-  const limit = (tolerance / 100) * 441.7 * 0.6; // 441.7 = black-to-white distance
-  const lim2 = limit * limit;
-  const seen = new Uint8Array(w * h);
-  const queue = new Int32Array(w * h);
-  let head = 0;
-  let tail = 0;
-  const seed = (x: number, y: number) => {
-    const p = y * w + x;
-    if (seen[p] || dist2(data, p * 4, bg) > lim2) return;
-    seen[p] = 1;
-    queue[tail++] = p;
+  const { box, alpha } = cut;
+  const rowSpan = (f: number) => {
+    const y = Math.round(box.y + (box.h - 1) * f);
+    const row = alpha.subarray(y * w, (y + 1) * w);
+    const on = (a: number) => a > 128;
+    return [row.findIndex(on), row.findLastIndex(on)];
   };
-  for (let x = 0; x < w; x++) {
-    seed(x, 0);
-    seed(x, h - 1);
-  }
-  for (let y = 0; y < h; y++) {
-    seed(0, y);
-    seed(w - 1, y);
-  }
-  while (head < tail) {
-    const p = queue[head++];
-    data[p * 4 + 3] = 0;
-    const x = p % w;
-    const y = (p - x) / w;
-    if (x > 0) seed(x - 1, y);
-    if (x < w - 1) seed(x + 1, y);
-    if (y > 0) seed(x, y - 1);
-    if (y < h - 1) seed(x, y + 1);
-  }
+  const widthAt = (f: number) => {
+    const [a, b] = rowSpan(f);
+    return Math.max(1, b - a) / w;
+  };
+  const shoulder = widthAt(0.17);
+  const cx = box.x + box.w / 2;
+  const topAt = (x: number) => {
+    let y = box.y;
+    while (y < h - 1 && alpha[y * w + Math.round(x)] < 128) y++;
+    return y;
+  };
+  const out = shoulder * w * SLOPE_AT;
+  // On a person, what is worn above rounds off the top of a skirt or trousers.
+  const waistAt = cut.plain ? 0.04 : 0.12;
+  const waist = rowSpan(waistAt);
+  const opening = neckOpening(img, cut);
+  // With its neck open, a jacket starts at the shoulders, not at the back of the collar.
+  let openTop = box.y;
+  const shows = (y: number) => {
+    for (let i = y * w; i < (y + 1) * w; i++) if (alpha[i] > 128 && opening![i] < 0.5) return true;
+    return false;
+  };
+  if (opening) while (!shows(openTop)) openTop++;
+  const paint = (a: (i: number) => number) => {
+    for (let i = 0; i < alpha.length; i++) data[i * 4 + 3] = a(i);
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL('image/png');
+  };
+  return {
+    src: paint((i) => alpha[i]),
+    openSrc: opening && paint((i) => alpha[i] * (1 - opening[i])),
+    openTop: openTop / h,
+    box: { x: box.x / w, y: box.y / h, w: box.w / w, h: box.h / h },
+    clean: cut.plain,
+    widths: { waist: widthAt(waistAt), shoulder, bust: widthAt(0.24), hip: widthAt(0.5) },
+    waistX: (waist[0] + waist[1]) / 2 / w,
+    shoulderY: Math.min(topAt(cx - out), topAt(cx + out)) / h,
+    ratio: h / w,
+  };
+}
+
+/** The backdrop at a photo's two sides, top to bottom, as CSS gradients (and
+ * their average): the stage carries the photo's own backdrop on to the window's edges. */
+export async function sideGradients(src: string): Promise<{ left: string; right: string; tone: string }> {
+  // A picture from a plain URL taints the canvas in Anna's sandboxed frame.
+  const { data: img } = await pixelsOf(src.startsWith('data:') ? src : await urlToDataURL(src, 400), 400);
+  const { width: w, height: h, data } = img;
+  const strip = Math.max(2, Math.round(w * 0.02));
+  const STOPS = 10;
+  const mean = [0, 0, 0];
+  const side = (from: number) => {
+    const stops: string[] = [];
+    for (let s = 0; s <= STOPS; s++) {
+      const mid = (s / STOPS) * (h - 1);
+      const reach = h / 7;
+      const sum = [0, 0, 0, 0];
+      for (let y = Math.max(0, Math.round(mid - reach)); y <= Math.min(h - 1, mid + reach); y++) {
+        const near = 1.05 - Math.abs(y - mid) / reach;
+        for (let x = from; x < from + strip; x++) {
+          for (let c = 0; c < 3; c++) sum[c] += data[(y * w + x) * 4 + c] * near;
+          sum[3] += near;
+        }
+      }
+      const rgb = sum.slice(0, 3).map((v) => v / sum[3]);
+      rgb.forEach((v, c) => (mean[c] += v / (2 * (STOPS + 1))));
+      stops.push(`rgb(${rgb.map((v) => v.toFixed(1)).join(' ')}) ${(s / STOPS) * 100}%`);
+    }
+    return `linear-gradient(to bottom, ${stops.join(', ')})`;
+  };
+  const left = side(1);
+  const right = side(w - strip - 1);
+  return { left, right, tone: `rgb(${mean.map((v) => v.toFixed(1)).join(' ')})` };
+}
+
+/** Frame the piece in a plain product shot, so nobody has to draw the box by
+ * hand. Null for street photos and pages, where it could be anything. */
+export async function suggestPiece(
+  src: string,
+): Promise<{ rect: FracRect; category: 'upper_body' | 'lower_body' | 'full_body' } | null> {
+  const { data: img } = await pixelsOf(src, 420);
+  const cut = cutGarment(img, 30);
+  if (!cut?.plain) return null;
+  const { width: w, height: h } = img;
+  const { x, y, w: bw, h: bh } = cut.box;
+  const pad = 0.02;
+  const x0 = Math.max(0, x / w - pad);
+  const y0 = Math.max(0, y / h - pad);
+  // Long pieces: two legs near the hem make trousers, one hem a dress.
+  const hem = Math.round(y + bh * 0.85);
+  let runs = 0;
+  for (let i = x + 1; i < x + bw; i++) runs += +(cut.alpha[hem * w + i] > 128 && cut.alpha[hem * w + i - 1] <= 128);
+  return {
+    rect: { x: x0, y: y0, w: Math.min(1, (x + bw) / w + pad) - x0, h: Math.min(1, (y + bh) / h + pad) - y0 },
+    category: bh / bw < 1.9 ? 'upper_body' : runs > 1 ? 'lower_body' : 'full_body',
+  };
+}
+
+/** The body in the full-body photo, with the head as an image of its own. */
+export type BodyMap = Omit<Body, 'head'> & { headSrc: string };
+
+let lastBody: { photo: string; map: Promise<BodyMap | null> } | null = null;
+
+/** Where the body is in the full-body photo (null when it can't be told). The
+ * photo rarely changes, so the last answer is kept. */
+export function bodyOf(photo: string): Promise<BodyMap | null> {
+  if (lastBody?.photo !== photo) lastBody = { photo, map: mapBody(photo) };
+  return lastBody.map;
+}
+
+async function mapBody(photo: string): Promise<BodyMap | null> {
+  const { canvas, ctx, data: img } = await pixelsOf(photo, 1200);
+  // Read it small (fast), then lift the head out at full size.
+  const small = await pixelsOf(photo, 640);
+  const body = readBody(small.data);
+  if (!body) return null;
+  const { head, ...map } = body;
+  const mask = small.data;
+  head.forEach((a, i) => mask.data.set([0, 0, 0, a], i * 4));
+  small.ctx.putImageData(mask, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(small.canvas, 0, 0, canvas.width, canvas.height);
+  const soft = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  // Pull the edge in a little: what is outside it is the old backdrop or shirt.
+  const alpha = Uint8ClampedArray.from({ length: soft.length / 4 }, (_, i) => soft[i * 4 + 3] * 1.5 - 128);
+  cleanRim(img.data, alpha, img.width, img.height);
+  alpha.forEach((a, i) => (img.data[i * 4 + 3] = a));
   ctx.putImageData(img, 0, 0);
-  return canvas.toDataURL('image/png');
+  return { ...map, headSrc: canvas.toDataURL('image/png') };
 }
 
 const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, '0');
@@ -299,27 +437,52 @@ export interface FitLayer {
   x: number; // center, fraction of the photo's width
   y: number; // center, fraction of the photo's height
   width: number; // fraction of the photo's width
+  ratio: number; // height / width it is drawn at
   rotation: number; // degrees
   opacity: number; // 0-1
+  shadow: boolean; // a cut-out casts a soft shadow on the body
 }
 
-/** Flatten the quick-fit editor into one JPEG (for the lookbook and downloads). */
-export async function composeFit(base: string, layers: FitLayer[], maxSide = 1400): Promise<string> {
+/** Flatten the quick-fit editor into one JPEG (for the lookbook and downloads).
+ * `front` is drawn last: the head and hair, over a collar. */
+export async function composeFit(base: string, layers: FitLayer[], front: string | null, maxSide = 1400): Promise<string> {
   const photo = await loadImage(base);
   const scale = Math.min(1, maxSide / Math.max(photo.width, photo.height));
   const [canvas, ctx] = whiteCanvas(photo.width * scale, photo.height * scale);
   ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
-  for (const l of layers) {
+  const draw = async (ctx: CanvasRenderingContext2D, l: FitLayer) => {
     const img = await loadImage(l.src);
     const w = l.width * canvas.width;
-    const h = w * (img.height / img.width);
+    const h = w * l.ratio;
     ctx.save();
     ctx.globalAlpha = l.opacity;
     ctx.translate(l.x * canvas.width, l.y * canvas.height);
     ctx.rotate((l.rotation * Math.PI) / 180);
     ctx.imageSmoothingQuality = 'high';
+    if (l.shadow) {
+      // The same shadow as the editor's (see .fit-cut in index.css).
+      ctx.shadowColor = 'rgba(24, 20, 16, 0.34)';
+      ctx.shadowBlur = canvas.width * 0.012;
+      ctx.shadowOffsetY = canvas.width * 0.004;
+    }
     ctx.drawImage(img, -w / 2, -h / 2, w, h);
     ctx.restore();
+  };
+  for (const l of layers) await draw(ctx, l);
+  if (front) {
+    // Hair goes back in front only where there is cloth; elsewhere the photo stays untouched.
+    const [over, top] = whiteCanvas(canvas.width, canvas.height);
+    top.clearRect(0, 0, over.width, over.height);
+    // A little past the cloth's edge, so its soft rim and shadow stay under the hair.
+    const past = canvas.width * 0.005;
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+      top.setTransform(1, 0, 0, 1, dx * past, dy * past);
+      for (const l of layers) await draw(top, { ...l, shadow: false });
+    }
+    top.setTransform(1, 0, 0, 1, 0, 0);
+    top.globalCompositeOperation = 'source-in';
+    top.drawImage(await loadImage(front), 0, 0, over.width, over.height);
+    ctx.drawImage(over, 0, 0);
   }
   return toDataURL(canvas, 0.9);
 }

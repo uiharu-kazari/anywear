@@ -3,24 +3,30 @@
 
 import { GARMENTS_TWO, GARMENT_ONE, VERDICT, expect, gate, llmText, ok, reject, test, type AnnaApp } from './support/harness';
 
+/** Open one of the panel's two tabs. */
+const tab = (app: { ui: AnnaApp['ui'] }, name: 'The look' | 'You & your skin') => app.ui.getByRole('tab', { name }).click();
+const YOU = 'You & your skin';
+
 test.describe('Anna edition · fresh install, full flow', () => {
   test('demo persona → skin read → try-on → verdict → lookbook → Start fresh → start again', async ({ anna, host }) => {
     await anna.open();
     const ui = anna.ui;
 
     // Fresh install: welcome screen, nothing stored yet.
-    await expect(ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
-    await expect(ui.getByText('Powered by Anna AI')).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
+    await expect(ui.getByText('AI extras show their Energy cost first', { exact: false })).toBeVisible();
 
-    await ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await ui.getByRole('button', { name: 'Try it with our model' }).click();
     await expect(ui.getByText('Drop any screenshot')).toBeVisible();
-    await expect(ui.getByText('crop, quick fit, color match, closet & lookbook are free', { exact: false })).toBeVisible();
+    await expect(ui.getByText('Cropping, quick fit, color match, closet and lookbook are free', { exact: false })).toBeVisible();
 
     // Skin read + daily brief on the Anna vision model.
-    await ui.getByRole('button', { name: 'Read my skin' }).click();
-    await expect(ui.getByText('type · combination')).toBeVisible();
+    await tab(anna, YOU);
+    await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
+    await expect(ui.getByText('Skin type: combination')).toBeVisible();
     await expect(ui.getByText('“Calm, a little thirsty today”')).toBeVisible();
     await expect(ui.getByText('Brick red')).toBeVisible();
+    await tab(anna, 'The look');
 
     // Free core first: draw a box, lay the piece on the photo, save the look. No AI.
     const aiCalls = host.count('llm.complete');
@@ -60,7 +66,7 @@ test.describe('Anna edition · fresh install, full flow', () => {
     await expect(ui.getByText('Drop any screenshot')).toBeHidden(); // still in the studio, look still shown
     // …the second click clears everything and returns to the welcome screen.
     await confirmClear.click();
-    await expect(ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
 
     // The cleared state is what gets saved, and stored photos are collected.
     await expect
@@ -70,10 +76,10 @@ test.describe('Anna edition · fresh install, full flow', () => {
 
     // Reopening the App window stays on a clean slate.
     await anna.reopen();
-    await expect(anna.ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(anna.ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
 
     // And a new session works end to end from there.
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await anna.ui.getByRole('button', { name: 'Blazer product shot' }).click();
     await anna.ui.getByRole('button', { name: /Find the clothes with AI/ }).click();
     await expect(anna.ui.getByText('Found 2 pieces')).toBeVisible();
@@ -81,12 +87,12 @@ test.describe('Anna edition · fresh install, full flow', () => {
 
   test('an armed Start fresh disarms itself if not confirmed', async ({ anna }) => {
     await anna.open();
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await anna.ui.getByRole('button', { name: 'Start fresh' }).click();
     await expect(anna.ui.getByRole('button', { name: /Click again to clear/ })).toBeVisible();
     // Untouched for > 4 s → back to the plain button, nothing cleared.
     await expect(anna.ui.getByRole('button', { name: 'Start fresh' })).toBeVisible({ timeout: 6_000 });
-    await expect(anna.ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible();
+    await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
   });
 
   // Found by independent QA on the real Anna harness: work still running when
@@ -94,7 +100,7 @@ test.describe('Anna edition · fresh install, full flow', () => {
   async function startFresh(anna: AnnaApp) {
     await anna.ui.getByRole('button', { name: 'Start fresh' }).click();
     await anna.ui.getByRole('button', { name: /Click again to clear/ }).click();
-    await expect(anna.ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(anna.ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
   }
   const savedLookbook = (anna: AnnaApp) => (anna.host.storage.get('state/anywear') as any)?.state?.lookbook?.length;
 
@@ -106,12 +112,12 @@ test.describe('Anna edition · fresh install, full flow', () => {
     });
     host.llm.garments = () => llmText(JSON.stringify(GARMENT_ONE));
     await anna.open();
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await anna.ui.getByRole('button', { name: 'Blazer product shot' }).click();
     await anna.ui.getByRole('button', { name: /Find the clothes with AI/ }).click();
     await anna.ui.getByRole('button', { name: /Realistic AI try-on/ }).click();
     await anna.ui.getByRole('button', { name: 'Make it' }).click();
-    await expect(anna.ui.getByText('tailoring camel blazer onto you…')).toBeVisible();
+    await expect(anna.ui.getByText('Fitting camel blazer on you…')).toBeVisible();
     await startFresh(anna);
 
     generating.open(); // the paid try-on comes back after the reset
@@ -121,7 +127,7 @@ test.describe('Anna edition · fresh install, full flow', () => {
     expect(savedLookbook(anna)).toBe(0);
 
     await anna.reopen();
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
     await expect(anna.ui.getByRole('region', { name: 'Lookbook' })).toHaveCount(0);
   });
@@ -134,7 +140,7 @@ test.describe('Anna edition · fresh install, full flow', () => {
     };
     host.llm.garments = () => llmText(JSON.stringify(GARMENT_ONE));
     await anna.open();
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await anna.ui.getByRole('button', { name: 'Blazer product shot' }).click();
     await anna.ui.getByRole('button', { name: /Find the clothes with AI/ }).click();
     await anna.ui.getByRole('button', { name: /Realistic AI try-on/ }).click();
@@ -145,7 +151,7 @@ test.describe('Anna edition · fresh install, full flow', () => {
     judging.open();
     await anna.page.waitForTimeout(1500);
     expect(savedLookbook(anna)).toBe(0);
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await expect(anna.ui.getByRole('region', { name: 'Lookbook' })).toHaveCount(0);
   });
 
@@ -156,15 +162,17 @@ test.describe('Anna edition · fresh install, full flow', () => {
       return reject('APP_ERR_INTERNAL', 'late failure');
     };
     await anna.open();
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
-    await anna.ui.getByRole('button', { name: 'Read my skin' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
+    await tab(anna, YOU);
+    await anna.ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
     await expect(anna.ui.getByText('Reading your skin…')).toBeVisible();
     await startFresh(anna);
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     reading.open();
     await expect.poll(() => host.count('llm.complete')).toBe(1);
     await anna.page.waitForTimeout(300);
-    await expect(anna.ui.getByRole('button', { name: 'Read my skin' })).toBeVisible();
+    await tab(anna, YOU);
+    await expect(anna.ui.getByRole('button', { name: /^Read my skin( ·|$)/ })).toBeVisible();
     await expect(anna.ui.getByText('late failure')).toHaveCount(0);
   });
 });

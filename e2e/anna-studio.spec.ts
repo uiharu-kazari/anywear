@@ -19,9 +19,13 @@ import {
 } from './support/harness';
 import type { Locator } from '@playwright/test';
 
+/** Open one of the panel's two tabs. */
+const tab = (app: { ui: AnnaApp['ui'] }, name: 'The look' | 'You & your skin') => app.ui.getByRole('tab', { name }).click();
+const YOU = 'You & your skin';
+
 async function enterStudio(anna: AnnaApp) {
   await anna.open();
-  await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+  await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
   await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
 }
 
@@ -83,17 +87,18 @@ test.describe('welcome', () => {
     const chooser = page.waitForEvent('filechooser');
     await ui.getByRole('button', { name: /Front-facing, standing/ }).click();
     await (await chooser).setFiles(sample('person.png'));
-    await expect(ui.getByRole('img', { name: 'Full-body photo · required' })).toBeVisible();
+    await expect(ui.getByRole('img', { name: 'Full-body photo' })).toBeVisible();
 
     // Picking nothing leaves the photo as is.
-    await ui.getByLabel('Full-body photo · required').setInputFiles([]);
-    await expect(ui.getByRole('img', { name: 'Full-body photo · required' })).toBeVisible();
+    await ui.getByLabel('Full-body photo').setInputFiles([]);
+    await expect(ui.getByRole('img', { name: 'Full-body photo' })).toBeVisible();
 
-    await ui.getByLabel('Selfie · for skin analysis').setInputFiles(sample('selfie.png'));
-    await expect(ui.getByRole('img', { name: 'Selfie · for skin analysis' })).toBeVisible();
+    await ui.getByLabel('Selfie').setInputFiles(sample('selfie.png'));
+    await expect(ui.getByRole('img', { name: 'Selfie' })).toBeVisible();
 
     await enter.click();
-    await expect(ui.getByText('A quick visual read of six skin concerns', { exact: false })).toBeVisible();
+    await tab(anna, YOU);
+    await expect(ui.getByText('The AI looks at six things in your selfie', { exact: false })).toBeVisible();
     await expect(ui.getByRole('img', { name: 'Your selfie' })).toBeVisible();
   });
 
@@ -101,17 +106,18 @@ test.describe('welcome', () => {
     await anna.open();
     const ui = anna.ui;
     await ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await ui.getByLabel('Full-body photo · required').setInputFiles(sample('person.png'));
+    await ui.getByLabel('Full-body photo').setInputFiles(sample('person.png'));
     await ui.getByRole('button', { name: 'Enter the fitting room' }).click();
 
-    const addSelfie = ui.getByLabel(/Add a bare-faced selfie/);
+    await tab(anna, YOU);
+    const addSelfie = ui.getByLabel(/Add selfie/);
     await addSelfie.setInputFiles([]);
     await expect(ui.getByText('Add selfie', { exact: true })).toBeVisible();
     await addSelfie.setInputFiles(sample('selfie.png'));
-    await expect(ui.getByRole('button', { name: 'Read my skin' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: /^Read my skin( ·|$)/ })).toBeVisible();
 
     // Replace the twin from the studio (and a cancelled pick changes nothing).
-    const twinInput = ui.locator('section', { hasText: 'Your twin' }).locator('input[type=file]');
+    const twinInput = ui.getByLabel('Full-body photo');
     await twinInput.setInputFiles([]);
     await twinInput.setInputFiles(fixture('landscape.jpg'));
     await expect.poll(() => anna.host.count('upload.inline')).toBe(2);
@@ -124,7 +130,7 @@ test.describe('welcome', () => {
       await route.fallback();
     });
     await anna.open();
-    await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
     await expect(anna.ui.getByRole('button', { name: 'Setting up…' })).toBeDisabled();
     hold.open();
     await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
@@ -135,11 +141,12 @@ test.describe('skin today', () => {
   test('model failures map to friendly messages, then a read with brief', async ({ anna, host }) => {
     await enterStudio(anna);
     const ui = anna.ui;
-    const errorBox = ui.locator('section', { hasText: 'Skin today' }).locator('.text-brick');
+    const errorBox = ui.getByRole('region', { name: 'Skin today' }).locator('.text-brick');
 
     // No JSON at all, twice (retry once with a stricter reminder).
     host.llm.skin = () => llmText('Sorry, I cannot see a face.');
-    await ui.getByRole('button', { name: 'Read my skin' }).click();
+    await tab(anna, YOU);
+    await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
     await expect(errorBox).toContainText("The AI couldn't make sense of that one");
     expect(host.count('llm.complete')).toBe(2);
 
@@ -183,7 +190,7 @@ test.describe('skin today', () => {
     await ui.getByRole('button', { name: 'Retry' }).click();
     await expect(ui.getByText("Today's brief didn't come through.")).toBeVisible();
     await expect(ui.getByText('100', { exact: true })).toBeVisible(); // clamped
-    await expect(ui.getByText(/^type ·/)).toHaveCount(0);
+    await expect(ui.getByText(/^Skin type:/)).toHaveCount(0);
 
     // The brief alone can be retried.
     host.llm.brief = () => llmText(JSON.stringify(BRIEF));
@@ -202,7 +209,7 @@ test.describe('skin today', () => {
           palette: { wear: [{ hex: '#7D93A8', name: 'Dusty blue' }, { hex: 'blue', name: 'Bad' }, { name: 'No hex' }, null], avoid: 'none' },
         }),
       );
-    await ui.getByRole('button', { name: 'Re-read' }).click();
+    await ui.getByRole('button', { name: 'Read my skin again' }).click();
     await expect(ui.getByText('“Even and bright”')).toBeVisible();
     await expect(ui.getByText('Dusty blue')).toBeVisible();
     await expect(ui.getByText('Sip water through the day.')).toBeVisible();
@@ -211,22 +218,22 @@ test.describe('skin today', () => {
 
     // A brief with no care items shows no care list.
     host.llm.brief = () => llmText(JSON.stringify({ ...BRIEF, headline: 'Nothing to fix', care_focus: 'none' }));
-    await ui.getByRole('button', { name: 'Re-read' }).click();
+    await ui.getByRole('button', { name: 'Read my skin again' }).click();
     await expect(ui.getByText('“Nothing to fix”')).toBeVisible();
     await expect(ui.getByText(BRIEF.care_focus[0].action)).toHaveCount(0);
 
     // Brief replies that fail validation.
     for (const bad of ['null', JSON.stringify({ headline: 'x', summary: 'y', palette: { wear: [] } })]) {
       host.llm.brief = () => llmText(bad);
-      await ui.getByRole('button', { name: 'Re-read' }).click();
+      await ui.getByRole('button', { name: 'Read my skin again' }).click();
       await expect(ui.getByText("Today's brief didn't come through.")).toBeVisible();
     }
 
     // Default read + full brief.
     host.llm.skin = () => llmText(JSON.stringify({ scores: { redness: 64, oiliness: 71, moisture: 58, radiance: 77, acne: 83, texture: 69 }, skin_type: 'Dry' }));
     host.llm.brief = () => llmText('```\n' + JSON.stringify(BRIEF) + '\n```');
-    await ui.getByRole('button', { name: 'Re-read' }).click();
-    await expect(ui.getByText('type · dry')).toBeVisible();
+    await ui.getByRole('button', { name: 'Read my skin again' }).click();
+    await expect(ui.getByText('Skin type: dry')).toBeVisible();
     await expect(ui.getByText(BRIEF.palette.guidance)).toBeVisible();
     await expect(ui.getByText('Reading your skin…')).toBeHidden();
 
@@ -295,7 +302,7 @@ test.describe('screenshots → garments', () => {
     expect(host.count('image.generate')).toBe(0);
     await realTryOn(anna);
     await expect(ui.getByRole('img', { name: 'You wearing Wide-leg trousers' })).toBeVisible();
-    await expect(ui.getByText('lower body')).toBeVisible();
+    await expect(ui.getByText('Bottoms', { exact: true })).toBeVisible();
     const tryOnPrompt = host.calls.filter((c) => c.method === 'generate').at(-1)!.args.prompt as string;
     expect(tryOnPrompt).toContain('Replace only their bottoms');
     expect(tryOnPrompt).toContain('a garment: Wide-leg trousers.');
@@ -317,27 +324,28 @@ test.describe('screenshots → garments', () => {
     await ui.getByRole('button', { name: 'Choose another screenshot' }).click();
 
     // Drag over (highlight), leave, then drop a file.
-    const zone = ui.locator('[class*="rounded-[26px]"]');
+    const zone = ui.getByText('Drop it here');
     const drag = (type: string) =>
       anna.evalApp(async (t) => {
         const blob = await (await fetch('./samples/garment_dress.png')).blob();
         const dt = new DataTransfer();
         dt.items.add(new File([blob], 'look.png', { type: 'image/png' }));
-        document.querySelector('[class*="rounded-[26px]"]')!.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+        document.querySelector('main')!.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
       }, type);
     await drag('dragover');
-    await expect(zone).toHaveClass(/ring-2/);
+    await expect(zone).toBeVisible();
     await drag('dragleave');
-    await expect(zone).not.toHaveClass(/ring-2/);
+    await expect(zone).toHaveCount(0);
     await drag('dragover');
-    await expect(zone).toHaveClass(/ring-2/);
+    await expect(zone).toBeVisible();
     await drag('drop');
-    await expect(zone).not.toHaveClass(/ring-2/);
+    await expect(zone).toHaveCount(0);
     await expect(ui.getByTestId('frame-canvas')).toBeVisible();
     await ui.getByRole('button', { name: 'Choose another screenshot' }).click();
     expect(host.count('llm.complete')).toBe(0);
 
     // Pastes that are not images, or typed into a field, are ignored.
+    await tab(anna, YOU);
     await anna.evalApp(async () => {
       window.dispatchEvent(new ClipboardEvent('paste'));
       const text = new DataTransfer();
@@ -348,9 +356,9 @@ test.describe('screenshots → garments', () => {
       img.items.add(new File([blob], 'look.png', { type: 'image/png' }));
       document.querySelector('input[placeholder="or type your own…"]')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: img, bubbles: true }));
     }, null);
-    await expect(ui.getByText('Drop any screenshot')).toBeVisible();
+    await expect(ui.getByTestId('frame-canvas')).toHaveCount(0);
 
-    // A real image paste goes through.
+    // A real image paste goes through, and brings up its controls.
     await anna.evalApp(async () => {
       const blob = await (await fetch('./samples/garment_dress.png')).blob();
       const img = new DataTransfer();
@@ -426,7 +434,7 @@ test.describe('try-on', () => {
   test('tall phone-photo twin keeps its 9:16 frame', async ({ anna, host }) => {
     await anna.open();
     await anna.ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await anna.ui.getByLabel('Full-body photo · required').setInputFiles(fixture('tall.jpg'));
+    await anna.ui.getByLabel('Full-body photo').setInputFiles(fixture('tall.jpg'));
     await anna.ui.getByRole('button', { name: 'Enter the fitting room' }).click();
     await tryOnBlazer(anna);
     const gen = host.calls.filter((c) => c.method === 'generate').at(-1)!.args;
@@ -434,13 +442,12 @@ test.describe('try-on', () => {
     expect(gen.size).toBe('576x1024');
     // The whole photo is shown, never cropped to the stage's shape.
     await expect(anna.ui.getByRole('img', { name: 'You wearing Camel blazer' })).toHaveCSS('object-fit', 'contain');
-    await expect(anna.ui.getByRole('img', { name: 'Your full-body photo' })).toHaveCSS('object-fit', 'contain');
   });
 
   test('landscape twin; result the App cannot read stays a URL', async ({ anna, host }) => {
     await anna.open();
     await anna.ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await anna.ui.getByLabel('Full-body photo · required').setInputFiles(fixture('landscape.jpg'));
+    await anna.ui.getByLabel('Full-body photo').setInputFiles(fixture('landscape.jpg'));
     await anna.ui.getByRole('button', { name: 'Enter the fitting room' }).click();
 
     // The CDN refuses both the App's fetch and the image itself (as when an
@@ -482,11 +489,13 @@ test.describe('try-on', () => {
       return ok({ r2_key: 'r2/slow', download_url: 'https://cdn.test/u/slow.jpg' });
     });
     await enterStudio(anna);
-    const twinInput = anna.ui.locator('section', { hasText: 'Your twin' }).locator('input[type=file]');
+    const twinInput = anna.ui.getByLabel('Full-body photo');
+    await tab(anna, YOU);
     await twinInput.setInputFiles(fixture('landscape.jpg'));
     await expect.poll(() => host.count('upload.inline')).toBe(2);
     upload.open();
     host.off('upload.inline');
+    await tab(anna, 'The look');
 
     // Try-on still generating when the twin is replaced.
     const generating = gate();
@@ -495,9 +504,11 @@ test.describe('try-on', () => {
       return ok({ images: [{ url: 'https://cdn.test/result.jpg' }] });
     });
     await blazerToTryOn(anna);
-    await expect(anna.ui.getByText('tailoring camel blazer onto you…')).toBeVisible();
+    await expect(anna.ui.getByText('Fitting camel blazer on you…')).toBeVisible();
+    await tab(anna, YOU);
     await twinInput.setInputFiles(sample('person.png'));
     await expect.poll(() => host.count('upload.inline')).toBeGreaterThanOrEqual(4);
+    await tab(anna, 'The look');
     // The try-on made for the old photo is dropped, not shown next to the new one.
     await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
     generating.open();
@@ -516,10 +527,10 @@ test.describe('try-on', () => {
     };
     await openSample(anna, 'Blazer product shot');
     await findClothes(anna);
-    await expect(anna.ui.getByText('reading the look…')).toBeVisible();
+    await expect(anna.ui.getByText('Reading the look…')).toBeVisible();
     await anna.ui.getByRole('button', { name: 'Start fresh' }).click();
     await anna.ui.getByRole('button', { name: /Click again to clear/ }).click();
-    await expect(anna.ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(anna.ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
     detecting.open();
     await expect.poll(() => host.count('llm.complete')).toBe(1);
     // No twin any more: nothing is generated or billed.
@@ -532,7 +543,9 @@ test.describe('stylist verdict + lookbook', () => {
   test('verdict kinds, retries, occasions and the lookbook', async ({ anna, host }) => {
     await enterStudio(anna);
     const ui = anna.ui;
-    await expect(ui.getByText('judge the look for', { exact: false })).toContainText('a regular day out.');
+    await tab(anna, YOU);
+    await expect(ui.getByRole('button', { name: 'a regular day out' })).toHaveAttribute('aria-pressed', 'true');
+    await tab(anna, 'The look');
 
     // The try-on is saved at once; the stylist waits to be asked.
     host.llm.verdict = () => reject(undefined, 'model busy');
@@ -552,7 +565,7 @@ test.describe('stylist verdict + lookbook', () => {
     await ui.getByRole('button', { name: 'Ask again · est. 3 Energy' }).click();
     await expect(ui.locator('p', { hasText: /≈\s+Maybe/ })).toBeVisible();
     await expect(ui.getByText('50/100')).toBeVisible();
-    await expect(ui.getByText('complete it')).toHaveCount(0);
+    await expect(ui.getByText('Complete it')).toHaveCount(0);
     await expect(entries(book)).toHaveCount(1); // same look → entry updated
     await expect(book.getByText('≈')).toBeVisible();
 
@@ -570,7 +583,7 @@ test.describe('stylist verdict + lookbook', () => {
     await ui.getByRole('button', { name: 'Ask again · est. 3 Energy' }).click();
     await expect(ui.locator('p', { hasText: /✕\s+Skip it/ })).toBeVisible();
     await expect(ui.getByText('100/100')).toBeVisible();
-    await expect(ui.getByText('stylist verdict · a gallery opening')).toBeVisible();
+    await expect(ui.getByText('for a gallery opening', { exact: true })).toBeVisible();
     await expect(ui.getByRole('button', { name: /Ask again for/ })).toHaveCount(0);
     const verdictPrompt = host.calls.filter((c) => c.method === 'complete').at(-1)!.args.messages[0].content[1].text as string;
     expect(verdictPrompt).toContain('No skin analysis available');
@@ -578,7 +591,7 @@ test.describe('stylist verdict + lookbook', () => {
     // Blank custom occasion does nothing.
     await ui.getByPlaceholder('or type your own…').fill('   ');
     await ui.getByRole('button', { name: 'Set', exact: true }).click();
-    await expect(ui.getByText('stylist verdict · a gallery opening')).toBeVisible();
+    await expect(ui.getByText('for a gallery opening', { exact: true })).toBeVisible();
     await expect(ui.getByRole('button', { name: /Ask again for/ })).toHaveCount(0);
 
     // Occasion changes while a verdict is running ask nothing; the answer shows
@@ -598,9 +611,9 @@ test.describe('stylist verdict + lookbook', () => {
     expect(host.count('llm.complete')).toBe(calls + 1);
     judging.open();
     await expect(ui.locator('p', { hasText: /✓\s+Wear it/ })).toBeVisible();
-    await expect(ui.getByText('stylist verdict · a first date')).toBeVisible();
+    await expect(ui.getByText('for a first date', { exact: true })).toBeVisible();
     await ui.getByRole('button', { name: /Ask again for brunch/ }).click();
-    await expect(ui.getByText('stylist verdict · brunch')).toBeVisible();
+    await expect(ui.getByText('for brunch', { exact: true })).toBeVisible();
     await expect(entries(book)).toHaveCount(1);
 
     // Slider: drag, hover without button, keyboard range.
@@ -615,7 +628,6 @@ test.describe('stylist verdict + lookbook', () => {
 
     // Second look → two lookbook entries; open the first (verdict) and the older.
     await ui.getByRole('button', { name: 'Try another' }).click();
-    await expect(ui.getByText('judge the look for', { exact: false })).toContainText('brunch');
     host.llm.garments = () => llmText(JSON.stringify(GARMENTS_TWO));
     host.llm.verdict = () => reject(undefined, 'busy');
     await openSample(anna, 'Street-style photo');
@@ -636,7 +648,7 @@ test.describe('stylist verdict + lookbook', () => {
     // written for (brunch), not the one selected now (the office).
     await entry(book, 'Camel blazer').click();
     await expect(ui.locator('p', { hasText: /✓\s+Wear it/ })).toBeVisible();
-    await expect(ui.getByText('stylist verdict · brunch')).toBeVisible();
+    await expect(ui.getByText('for brunch', { exact: true })).toBeVisible();
 
     // Reopen the dress look: no verdict saved → the stylist can be asked about
     // the saved image, and the same entry is updated.
@@ -644,7 +656,7 @@ test.describe('stylist verdict + lookbook', () => {
     await expect(ui.getByText('Want a second opinion for', { exact: false })).toContainText('the office?');
     host.llm.verdict = () => llmText(JSON.stringify(VERDICT));
     await askStylist(anna);
-    await expect(ui.getByText('stylist verdict · the office')).toBeVisible();
+    await expect(ui.getByText('for the office', { exact: true })).toBeVisible();
     await expect(entries(book)).toHaveCount(2);
     await expect(book.getByText('✓')).toHaveCount(2);
 
@@ -652,7 +664,7 @@ test.describe('stylist verdict + lookbook', () => {
     const before = host.count('llm.complete');
     await ui.getByRole('button', { name: 'a night out' }).click();
     await ui.getByRole('button', { name: /Ask again for a night out/ }).click();
-    await expect(ui.getByText('stylist verdict · a night out')).toBeVisible();
+    await expect(ui.getByText('for a night out', { exact: true })).toBeVisible();
     expect(host.count('llm.complete')).toBe(before + 1);
     await expect(entries(book)).toHaveCount(2);
   });
@@ -695,11 +707,12 @@ test.describe('stylist verdict + lookbook', () => {
 
   test('verdict prompt uses the skin brief when there is one', async ({ anna, host }) => {
     await enterStudio(anna);
-    await anna.ui.getByRole('button', { name: 'Read my skin' }).click();
+    await tab(anna, YOU);
+    await anna.ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
     await expect(anna.ui.getByText(`“${BRIEF.headline}”`)).toBeVisible();
-    await expect(anna.ui.getByText(', against today’s skin brief.', { exact: false })).toBeVisible();
+    await tab(anna, 'The look');
     await tryOnBlazer(anna);
-    await expect(anna.ui.getByText(', checked against today’s skin brief?', { exact: false })).toBeVisible();
+    await expect(anna.ui.getByText(', checked against today’s skin read?', { exact: false })).toBeVisible();
     await askStylist(anna);
     await expect(anna.ui.getByText('Strappy sandals')).toBeVisible();
     const prompt = host.calls.filter((c) => c.method === 'complete').at(-1)!.args.messages[0].content[1].text as string;
@@ -737,21 +750,21 @@ test.describe('review hardening', () => {
 
     // Demo photos that fail to load.
     await page.route('**/samples/person.png', (r) => r.abort());
-    await ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await ui.getByRole('button', { name: 'Try it with our model' }).click();
     await expect(alert).toContainText('The demo photos could not be loaded');
     await page.unroute('**/samples/person.png');
 
     // A corrupt photo in the welcome slot; dismissed by hand.
     await ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await ui.getByLabel('Full-body photo · required').setInputFiles(fixture('broken.png'));
+    await ui.getByLabel('Full-body photo').setInputFiles(fixture('broken.png'));
     await expect(alert).toContainText("couldn't be opened as a photo");
-    await expect(ui.getByRole('img', { name: 'Full-body photo · required' })).toHaveCount(0);
+    await expect(ui.getByRole('img', { name: 'Full-body photo' })).toHaveCount(0);
     await ui.getByRole('button', { name: 'Dismiss' }).click();
     await expect(alert).toHaveCount(0);
 
     // A transparent PNG lands on white, not black.
-    await ui.getByLabel('Full-body photo · required').setInputFiles(fixture('transparent.png'));
-    const corner = await ui.getByRole('img', { name: 'Full-body photo · required' }).evaluate(async (img: HTMLImageElement) => {
+    await ui.getByLabel('Full-body photo').setInputFiles(fixture('transparent.png'));
+    const corner = await ui.getByRole('img', { name: 'Full-body photo' }).evaluate(async (img: HTMLImageElement) => {
       await img.decode();
       const c = document.createElement('canvas');
       c.width = img.naturalWidth;
@@ -761,7 +774,7 @@ test.describe('review hardening', () => {
       return Array.from(ctx.getImageData(2, 2, 1, 1).data);
     });
     expect(corner.slice(0, 3).every((v) => v > 245)).toBe(true);
-    await ui.getByLabel('Full-body photo · required').setInputFiles(sample('person.png'));
+    await ui.getByLabel('Full-body photo').setInputFiles(sample('person.png'));
     await ui.getByRole('button', { name: 'Enter the fitting room' }).click();
     await expect(ui.getByText('Drop any screenshot')).toBeVisible();
 
@@ -775,7 +788,8 @@ test.describe('review hardening', () => {
     await expect(ui.getByText('Drop any screenshot')).toBeVisible();
 
     // A corrupt replacement twin leaves the current one in place.
-    const twinInput = ui.locator('section', { hasText: 'Your twin' }).locator('input[type=file]');
+    await tab(anna, YOU);
+    const twinInput = ui.getByLabel('Full-body photo');
     await twinInput.setInputFiles(fixture('broken.png'));
     await expect(ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible();
   });
@@ -784,7 +798,7 @@ test.describe('review hardening', () => {
     await page.clock.install();
     await anna.open();
     await anna.ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await anna.ui.getByLabel('Full-body photo · required').setInputFiles(fixture('broken.png'));
+    await anna.ui.getByLabel('Full-body photo').setInputFiles(fixture('broken.png'));
     await expect(anna.ui.getByRole('alert')).toBeVisible();
     await page.clock.fastForward(9000);
     await expect(anna.ui.getByRole('alert')).toHaveCount(0);
@@ -793,7 +807,8 @@ test.describe('review hardening', () => {
   test('the selfie can be replaced on its own', async ({ anna, host }) => {
     await enterStudio(anna);
     const ui = anna.ui;
-    await ui.getByRole('button', { name: 'Read my skin' }).click();
+    await tab(anna, YOU);
+    await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
     await expect(ui.getByText('Redness', { exact: true })).toBeVisible();
     const newSelfie = ui.locator('label', { hasText: 'New selfie' }).locator('input');
     // A bad file keeps the reading; a good one starts a fresh read.
@@ -801,7 +816,7 @@ test.describe('review hardening', () => {
     await expect(ui.getByRole('alert')).toBeVisible();
     await expect(ui.getByText('Redness', { exact: true })).toBeVisible();
     await newSelfie.setInputFiles(sample('person.png'));
-    await expect(ui.getByRole('button', { name: 'Read my skin' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: /^Read my skin( ·|$)/ })).toBeVisible();
     await expect(ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible(); // twin kept
     expect(host.count('image.generate')).toBe(0);
   });
@@ -839,7 +854,7 @@ test.describe('review hardening', () => {
     await box.click();
     await expect(ui.getByRole('img', { name: 'Rust knit sweater layer' })).toBeVisible();
     await realTryOn(anna);
-    await expect(ui.getByText('tailoring rust knit sweater onto you…')).toBeInViewport();
+    await expect(ui.getByText('Fitting rust knit sweater on you…')).toBeInViewport();
 
     // Cancel while generating: the late result is dropped.
     await ui.getByRole('button', { name: 'Cancel' }).click();
@@ -858,7 +873,7 @@ test.describe('review hardening', () => {
     };
     await openSample(anna, 'Blazer product shot');
     await findClothes(anna);
-    await expect(ui.getByText('reading the look…')).toBeInViewport();
+    await expect(ui.getByText('Reading the look…')).toBeInViewport();
     await ui.getByRole('button', { name: 'Cancel' }).click();
     reading.open();
     await anna.page.waitForTimeout(300);
@@ -908,9 +923,9 @@ test.describe('review hardening', () => {
     await ui.getByRole('button', { name: 'Try another' }).click();
     await entry(book, 'Camel blazer').click();
     await expect(ui.getByText('87/100')).toBeVisible();
-    await expect(ui.getByText('stylist verdict · a regular day out')).toBeVisible();
+    await expect(ui.getByText('for a regular day out', { exact: true })).toBeVisible();
     // The reopened look keeps its garment category.
-    await expect(ui.getByText('upper body', { exact: true })).toBeVisible();
+    await expect(ui.getByText('Top', { exact: true })).toBeVisible();
   });
 
   test('verdicts racing while the look is saved: the newest wins, one entry', async ({ anna, host }) => {
@@ -949,11 +964,13 @@ test.describe('review hardening', () => {
       await old.wait();
       return llmText(JSON.stringify({ ...BRIEF, headline: 'OLD SELFIE BRIEF' }));
     };
-    await ui.getByRole('button', { name: 'Read my skin' }).click();
+    await tab(anna, YOU);
+    await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
     await expect(ui.getByText("Writing today's brief…")).toBeVisible();
     await ui.locator('label', { hasText: 'New selfie' }).locator('input').setInputFiles(sample('selfie.png'));
     host.llm.brief = () => llmText(JSON.stringify({ ...BRIEF, headline: 'NEW SELFIE BRIEF' }));
-    await ui.getByRole('button', { name: 'Read my skin' }).click();
+    await tab(anna, YOU);
+    await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
     await expect(ui.getByText('NEW SELFIE BRIEF', { exact: false })).toBeVisible();
     old.open();
     await anna.page.waitForTimeout(300);
@@ -972,7 +989,7 @@ test.describe('review hardening', () => {
     await expect(ui.getByRole('button', { name: 'Enter the fitting room' })).toBeInViewport();
     await expect(ui.getByRole('button', { name: 'Back' })).toBeInViewport();
     await ui.getByRole('button', { name: 'Back' }).click();
-    await ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await ui.getByRole('button', { name: 'Try it with our model' }).click();
     const generating = gate();
     host.on('image.generate', async () => {
       await generating.wait();
@@ -986,7 +1003,7 @@ test.describe('review hardening', () => {
     await ui.getByRole('button', { name: /Realistic AI try-on/ }).click();
     await expect(ui.getByRole('button', { name: 'Make it' })).toBeInViewport();
     await ui.getByRole('button', { name: 'Make it' }).click();
-    await expect(ui.getByText('tailoring camel blazer onto you…')).toBeInViewport();
+    await expect(ui.getByText('Fitting camel blazer on you…')).toBeInViewport();
     await expect(ui.getByRole('button', { name: 'Cancel' })).toBeInViewport();
     generating.open();
     await expect(ui.getByRole('button', { name: 'Try another' })).toBeInViewport();
@@ -1036,10 +1053,10 @@ test.describe('review hardening', () => {
     await expect(ui.getByText('Looking you over…')).toBeVisible();
     await ui.getByRole('button', { name: 'Start fresh' }).click();
     await ui.getByRole('button', { name: /Click again to clear/ }).click();
-    await expect(ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
     judging.open();
     await anna.page.waitForTimeout(300);
-    await expect(ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
     // The try-on saved before Start fresh is cleared from storage too.
     await expect.poll(() => host.imageKeys().length).toBe(0);
   });
@@ -1055,19 +1072,19 @@ test.describe('review hardening', () => {
     await ui.getByRole('button', { name: 'Blazer product shot' }).click();
     await ui.getByRole('button', { name: 'Start fresh' }).click();
     await ui.getByRole('button', { name: /Click again to clear/ }).click();
-    await expect(ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
     held.open();
     await page.waitForTimeout(500);
     await expect(ui.getByTestId('frame-canvas')).toHaveCount(0);
     expect(host.count('llm.complete')).toBe(0);
-    await expect(ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+    await expect(ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
   });
 
   test('double-clicking Enter uploads the photo once', async ({ anna, host }) => {
     await anna.open();
     const ui = anna.ui;
     await ui.getByRole('button', { name: 'Use my own photos' }).click();
-    await ui.getByLabel('Full-body photo · required').setInputFiles(sample('person.png'));
+    await ui.getByLabel('Full-body photo').setInputFiles(sample('person.png'));
     await ui.getByRole('button', { name: 'Enter the fitting room' }).dblclick();
     await expect(ui.getByText('Drop any screenshot')).toBeVisible();
     await anna.page.waitForTimeout(300);
@@ -1108,8 +1125,9 @@ test.describe('review hardening', () => {
     await expect(ui.getByText('You are out of Anna credits', { exact: false })).toBeVisible();
     await expect(ui.getByRole('button', { name: 'Ask again' })).toBeVisible();
     host.llm.brief = () => reject('APP_ERR_QUOTA_EXCEEDED', 'quota exceeded');
-    await ui.getByRole('button', { name: 'Read my skin' }).click();
-    await expect(ui.locator('section', { hasText: 'Skin today' }).getByText('You are out of Anna credits', { exact: false })).toBeVisible();
+    await tab(anna, YOU);
+    await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
+    await expect(ui.getByRole('region', { name: 'Skin today' }).getByText('You are out of Anna credits', { exact: false })).toBeVisible();
   });
 
   test('a look made from an earlier full-body photo is not compared with the new one', async ({ anna, host }) => {
@@ -1137,11 +1155,13 @@ test.describe('review hardening', () => {
     host.off('image.generate');
 
     // New full-body photo: older looks show alone, labelled.
-    await ui.locator('section', { hasText: 'Your twin' }).locator('input[type=file]').setInputFiles(fixture('landscape.jpg'));
+    await tab(anna, YOU);
+    await ui.getByLabel('Full-body photo').setInputFiles(fixture('landscape.jpg'));
+    await tab(anna, 'The look');
     await expect(ui.getByText('Drop any screenshot')).toBeVisible();
     const looks = entry(book, 'Camel blazer');
     await looks.last().click();
-    await expect(ui.getByText('from an earlier photo')).toBeVisible();
+    await expect(ui.getByText('From an earlier photo')).toBeVisible();
     await expect(ui.getByLabel('Reveal the try-on result')).toHaveCount(0);
     await expect(ui.getByRole('img', { name: 'You wearing Camel blazer' })).toBeVisible();
     // An earlier-photo look whose image no longer loads says so.
@@ -1157,7 +1177,7 @@ test.describe('review hardening', () => {
       await held.wait();
       await r.fallback();
     });
-    await ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+    await ui.getByRole('button', { name: 'Try it with our model' }).click();
     await expect(ui.getByRole('button', { name: 'Setting up…' })).toBeDisabled();
     await expect(ui.getByRole('button', { name: 'Use my own photos' })).toBeDisabled();
     held.open();

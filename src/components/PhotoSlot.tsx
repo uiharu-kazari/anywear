@@ -1,8 +1,10 @@
 import { useId, useRef } from 'react';
 import { useStore } from '../lib/store';
+import { Icon } from './ui';
 
 export default function PhotoSlot(props: {
   label: string;
+  need: string;
   hint: string;
   photo: string | null;
   onPhoto: (dataUrl: string) => void;
@@ -12,13 +14,13 @@ export default function PhotoSlot(props: {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="tag-label cursor-pointer">
-        {props.label}
+      <label htmlFor={id} className="heading cursor-pointer">
+        {props.label} <span className="block text-xs font-normal text-ink-soft">{props.need}</span>
       </label>
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        className="group relative aspect-[3/4] w-full overflow-hidden rounded-2xl border border-line bg-paper transition hover:border-sage"
+        className="group relative aspect-[3/4] w-full overflow-hidden cursor-pointer rounded-2xl border border-dashed border-ink/30 bg-white transition hover:border-ink"
       >
         {props.photo ? (
           <>
@@ -29,10 +31,8 @@ export default function PhotoSlot(props: {
           </>
         ) : (
           <span className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-lg text-ink-soft">
-              +
-            </span>
-            <span className="text-xs leading-relaxed text-ink-soft">{props.hint}</span>
+            <Icon name="photo" className="h-7 w-7 text-ink-soft" />
+            <span className="text-[0.8125rem] leading-snug text-ink-soft">{props.hint}</span>
           </span>
         )}
       </button>

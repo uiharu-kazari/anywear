@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 /** In-page confirmation before a heavy AI action (Anna blocks native dialogs
  * in its app frame, so this is a plain modal). */
 export default function ConfirmSpend({
   title,
   detail,
+  pictures,
   cost,
   confirmLabel,
   onConfirm,
@@ -12,6 +14,7 @@ export default function ConfirmSpend({
 }: {
   title: string;
   detail: string;
+  pictures: { src: string; alt: string }[];
   cost: string;
   confirmLabel: string;
   onConfirm: () => void;
@@ -25,38 +28,47 @@ export default function ConfirmSpend({
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel]);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" onClick={onCancel}>
+  // On the page itself: inside the stage, the closet and the panel would cover it.
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-6" onClick={onCancel}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-spend-title"
-        className="w-full max-w-sm rounded-2xl bg-paper p-6 shadow-xl"
+        className="rise w-full max-w-lg rounded-3xl bg-paper p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="confirm-spend-title" className="font-display text-2xl font-medium">
-          {title}
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-ink-soft">{detail}</p>
-        <p className="mt-3 rounded-lg bg-ochre/10 px-3 py-2 text-sm font-medium">Estimated cost: {cost}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            className="rounded-full border border-ink/25 px-4 py-2 text-xs font-medium transition hover:border-ink"
-          >
+        <div className="flex items-center gap-5">
+          <div className="flex shrink-0">
+            {pictures.map((p, i) => (
+              <img
+                key={p.alt}
+                src={p.src}
+                alt={p.alt}
+                className={`h-28 w-21 rounded-xl border-2 border-paper bg-white object-cover shadow-md ${i ? '-ml-8 mt-3 rotate-3' : '-rotate-2'}`}
+              />
+            ))}
+          </div>
+          <div className="min-w-0">
+            <h2 id="confirm-spend-title" className="font-display text-[1.75rem] leading-[1.05] font-medium">
+              {title}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">{detail}</p>
+          </div>
+        </div>
+        <p className="mt-6 border-t border-line pt-4 text-sm">
+          Estimated cost: <span className="font-medium">{cost}</span>
+        </p>
+        <div className="mt-4 flex gap-2">
+          <button ref={cancelRef} type="button" onClick={onCancel} className="btn btn-line flex-1">
             Not now
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="rounded-full bg-ink px-4 py-2 text-xs font-medium text-white transition hover:bg-sage-deep"
-          >
+          <button type="button" onClick={onConfirm} className="btn btn-main flex-1">
             {confirmLabel}
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useStore } from '../lib/store';
+import { useStore, type GarmentPick } from '../lib/store';
 import { dominantColors, sampleColor } from '../lib/image';
 import { matchColors } from '../lib/color';
 
@@ -12,19 +12,12 @@ const VERDICT = {
 type Colors = { crop: string; colors: { hex: string; share: number }[] };
 
 /** Free color check, worked out from the pixels on this device (no AI). */
-export default function ColorMatch() {
-  const { stage, selfiePhoto, twinPhoto, skinTone, setSkinTone, skin } = useStore();
+export default function ColorMatch({ piece }: { piece: GarmentPick }) {
+  const { skinTone, skin } = useStore();
   const [found, setFound] = useState<Colors | null>(null);
-  const [picking, setPicking] = useState(false);
-
-  const piece =
-    stage.phase === 'fit' ? stage.garments[0] : stage.phase === 'done' || stage.phase === 'running' ? stage.garment : null;
-  const crop = piece ? piece.crop : null;
-  // The studio always has a twin photo; a selfie, when there is one, shows the face better.
-  const pickFrom = (selfiePhoto ?? twinPhoto) as string;
+  const crop = piece.crop;
 
   useEffect(() => {
-    if (!crop) return;
     dominantColors(crop).then(
       (colors) => setFound({ crop, colors }),
       /* istanbul ignore next -- @preserve: crops are images this App made itself */
@@ -35,7 +28,7 @@ export default function ColorMatch() {
   // Colors found for an earlier piece are not shown for this one.
   const colors = found && found.crop === crop ? found.colors : null;
   const match =
-    piece && colors
+    colors
       ? matchColors({
           colors,
           skinHex: skinTone,
@@ -44,6 +37,48 @@ export default function ColorMatch() {
         })
       : null;
 
+  return (
+    <section className="border-t border-line pt-5" aria-label="Color match">
+      <h3 className="heading">Color match</h3>
+
+      {match && (
+        <>
+          {/* Without a skin tone or a brief there is nothing to judge it by. */}
+          {(skinTone || skin.brief) && (
+            <p className={`mt-1 font-display text-2xl font-medium ${VERDICT[match.verdict].color}`}>{VERDICT[match.verdict].label}</p>
+          )}
+          <div className="mt-2 flex h-9 gap-1" role="img" aria-label="Main colors of this piece">
+            {colors!.map((c) => (
+              <span
+                key={c.hex}
+                title={c.hex}
+                className="min-w-3 rounded-lg ring-1 ring-ink/10 ring-inset"
+                style={{ background: c.hex, flexGrow: c.share * 100, flexBasis: 0 }}
+              />
+            ))}
+          </div>
+          <ul className="mt-3 space-y-1.5">
+            {match.notes.map((n, i) => (
+              <li key={i} className="text-[0.8125rem] leading-relaxed text-ink-soft">
+                {n}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <SkinTone />
+    </section>
+  );
+}
+
+/** Your skin tone, picked from your own photo; the color match works from it. */
+export function SkinTone() {
+  const { selfiePhoto, twinPhoto, skinTone, setSkinTone } = useStore();
+  const [picking, setPicking] = useState(false);
+  // The studio always has a twin photo; a selfie, when there is one, shows the face better.
+  const pickFrom = (selfiePhoto ?? twinPhoto) as string;
+
   async function pick(e: React.MouseEvent<HTMLImageElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     setSkinTone(await sampleColor(pickFrom, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
@@ -51,58 +86,33 @@ export default function ColorMatch() {
   }
 
   return (
-    <section className="rounded-2xl border border-line bg-paper p-4" aria-label="Color match">
-      <h2 className="tag-label mb-3">Color match · free</h2>
-
-      <div className="flex items-center gap-2 text-xs">
+    <>
+      <div className="mt-3 flex items-center gap-2.5 text-[0.8125rem]">
         <span
           data-testid="skin-swatch"
-          className="h-6 w-6 shrink-0 rounded-full border border-line"
+          className={`h-7 w-7 shrink-0 rounded-full border ${skinTone ? 'border-ink/10' : 'border-dashed border-ink/35'}`}
           style={{ background: skinTone ?? 'transparent' }}
           aria-hidden
         />
-        <span className="min-w-0 flex-1 text-ink-soft">{skinTone ? `Your skin tone ${skinTone}` : 'No skin tone yet'}</span>
-        <button type="button" onClick={() => setPicking(!picking)} className="text-ink underline underline-offset-2">
-          {picking ? 'Cancel' : skinTone ? 'Pick again' : 'Pick my skin tone'}
-        </button>
+        <span className="min-w-0 flex-1 text-ink-soft" title={skinTone ?? undefined}>
+          {skinTone ? 'Your skin tone' : 'No skin tone yet'}
+        </span>
         {skinTone && !picking && (
-          <button type="button" onClick={() => setSkinTone(null)} className="text-ink-soft underline underline-offset-2">
+          <button type="button" onClick={() => setSkinTone(null)} className="btn-quiet">
             Clear
           </button>
         )}
+        <button type="button" onClick={() => setPicking(!picking)} className="btn btn-line btn-small">
+          {picking ? 'Cancel' : skinTone ? 'Pick again' : 'Pick my skin tone'}
+        </button>
       </div>
 
       {picking && (
-        <div className="mt-2">
-          <p className="mb-1 text-[11px] text-ink-soft">Tap your cheek or forehead in the photo.</p>
-          <img
-            src={pickFrom}
-            alt="Tap your skin to pick its tone"
-            className="aspect-[3/4] w-full cursor-crosshair rounded-lg bg-ink/5 object-cover"
-            onClick={pick}
-          />
+        <div className="rise mt-3">
+          <p className="mb-2 text-[0.8125rem] text-ink-soft">Tap your cheek or forehead in the photo.</p>
+          <img src={pickFrom} alt="Tap your skin to pick its tone" className="w-full cursor-crosshair rounded-2xl" onClick={pick} />
         </div>
       )}
-
-      {!piece && <p className="mt-3 text-xs leading-relaxed text-ink-soft">Cut out a piece to see how its colors suit you.</p>}
-
-      {match && (
-        <div className="mt-3">
-          <div className="flex h-4 overflow-hidden rounded-full border border-line" role="img" aria-label="Main colors of this piece">
-            {colors!.map((c) => (
-              <span key={c.hex} title={c.hex} style={{ background: c.hex, flexGrow: c.share }} />
-            ))}
-          </div>
-          <p className={`mt-2 font-display text-lg ${VERDICT[match.verdict].color}`}>{VERDICT[match.verdict].label}</p>
-          <ul className="mt-1 space-y-1">
-            {match.notes.map((n, i) => (
-              <li key={i} className="text-xs leading-relaxed text-ink-soft">
-                {n}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
+    </>
   );
 }

@@ -43,7 +43,8 @@ export type StagePhase =
   | { phase: 'fit'; garments: GarmentPick[]; screenshot?: string }
   | { phase: 'detecting'; screenshot: string }
   | { phase: 'pick'; screenshot: string; garments: DetectedGarment[] }
-  | { phase: 'running'; garment: GarmentPick }
+  // preview: the quick fit, shown while the AI works on the real one.
+  | { phase: 'running'; garment: GarmentPick; preview?: string }
   // entryId: the lookbook entry this look is saved as; every verdict for it updates that entry.
   // sameTwin: the look was made from the current full-body photo (so a before/after compare makes sense).
   // kind: 'quick' for a saved quick-fit look (reopened from the lookbook), which the AI stylist does not judge.
@@ -118,6 +119,7 @@ interface AnywearState {
   pickGarment: (garment: DetectedGarment) => Promise<void>;
   removeFitLayer: (index: number) => void;
   saveQuickLook: (result: string) => Promise<void>;
+  previewTryOn: (garment: GarmentPick, preview: string) => void;
   saveToCloset: (garment: GarmentPick) => void;
   removeFromCloset: (id: string) => void;
   wearFromCloset: (item: ClosetItem) => void;
@@ -188,7 +190,7 @@ const encoding = new Map<string, Promise<[string, string]>>();
 function encodeLook(id: string, crop: string, result: string): Promise<[string, string]> {
   let p = encoding.get(id);
   if (!p) {
-    p = Promise.all([shrinkForStorage(crop, 260, 0.8), shrinkForStorage(result, 700, 0.82)]);
+    p = Promise.all([shrinkForStorage(crop, 260, 0.8), shrinkForStorage(result, IS_ANNA ? 1100 : 700, 0.82)]);
     encoding.set(id, p);
     void p.finally(() => encoding.delete(id));
   }
@@ -435,6 +437,9 @@ export const useStore = create<AnywearState>()(
         if (st.phase !== 'fit' || st.garments.length < 2) return;
         set({ stage: { ...st, garments: st.garments.filter((_, i) => i !== index) } });
       },
+
+      previewTryOn: (garment, preview) =>
+        set((s) => (s.stage.phase === 'running' && s.stage.garment === garment ? { stage: { ...s.stage, preview } } : s)),
 
       saveQuickLook: async (result) => {
         const st = get().stage;

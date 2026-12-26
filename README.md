@@ -64,7 +64,7 @@ cp .env.example .env   # fill in keys
 npm run dev            # server :8931 + web :5173
 ```
 
-Open http://localhost:5173, click **"Step in with the demo persona"**, and you are in the fitting room. Production build: `npm run build && npm start`.
+Open http://localhost:5173, click **"Try it with our model"**, and you are in the fitting room. Production build: `npm run build && npm start`.
 
 ### Deploy (Cloud Run)
 

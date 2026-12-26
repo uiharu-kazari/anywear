@@ -3,9 +3,13 @@
 
 import { BRIEF, GARMENT_ONE, bare, envelopeError, expect, gate, llmText, ok, reject, test, type AnnaApp, type RpcOutcome } from './support/harness';
 
+/** Open one of the panel's two tabs. */
+const tab = (app: { ui: AnnaApp['ui'] }, name: 'The look' | 'You & your skin') => app.ui.getByRole('tab', { name }).click();
+const YOU = 'You & your skin';
+
 async function enterStudio(anna: AnnaApp) {
   await anna.open();
-  await anna.ui.getByRole('button', { name: 'Step in with the demo persona' }).click();
+  await anna.ui.getByRole('button', { name: 'Try it with our model' }).click();
   await expect(anna.ui.getByText('Drop any screenshot')).toBeVisible();
 }
 
@@ -28,8 +32,10 @@ function warnings(anna: AnnaApp) {
 test('a saved fitting room comes back on reopen, images chunked and not re-uploaded', async ({ anna, host }) => {
   await enterStudio(anna);
   const ui = anna.ui;
-  await ui.getByRole('button', { name: 'Read my skin' }).click();
-  await expect(ui.getByText('type · combination')).toBeVisible();
+  await tab(anna, YOU);
+  await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
+  await expect(ui.getByText('Skin type: combination')).toBeVisible();
+  await tab(anna, 'The look');
   host.llm.garments = () => llmText(JSON.stringify(GARMENT_ONE));
   await ui.getByRole('button', { name: 'Blazer product shot' }).click();
   // A piece kept in the closet comes back too.
@@ -56,10 +62,11 @@ test('a saved fitting room comes back on reopen, images chunked and not re-uploa
 
   // Reopen: twin, skin read, lookbook and occasion are restored.
   await anna.reopen();
+  await tab(anna, YOU);
   await expect(ui.getByRole('img', { name: 'Your full-body photo' })).toBeVisible();
-  await expect(ui.getByText('type · combination')).toBeVisible();
+  await expect(ui.getByText('Skin type: combination')).toBeVisible();
   await expect(ui.getByRole('region', { name: 'Lookbook' }).locator('button[title]')).toHaveCount(1);
-  await expect(ui.getByRole('region', { name: 'Closet' }).getByText('1/24 pieces')).toBeVisible();
+  await expect(ui.getByRole('region', { name: 'Closet' }).getByTitle('1 of 24')).toBeVisible();
   await expect(ui.getByRole('button', { name: 'the office' })).toHaveAttribute('aria-pressed', 'true');
 
   // Saving again does not re-upload images that are already stored.
@@ -74,10 +81,12 @@ test('a saved fitting room comes back on reopen, images chunked and not re-uploa
 test('a pending save is flushed when the window closes', async ({ anna, host }) => {
   await enterStudio(anna);
   await expect.poll(() => host.storage.has('state/anywear')).toBe(true);
+  await tab(anna, YOU);
   await anna.ui.getByRole('button', { name: 'a wedding guest look' }).click();
   await anna.ui.getByRole('button', { name: 'a first date' }).click(); // debounced: one write
   await anna.reopen(); // pagehide flushes immediately
   await expect.poll(() => (host.storage.get('state/anywear') as any)?.state?.occasion).toBe('a first date');
+  await tab(anna, YOU);
   await expect(anna.ui.getByRole('button', { name: 'a first date' })).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -108,7 +117,7 @@ test('stored images that cannot be read come back empty', async ({ anna, host })
     await anna.reopen();
     // Unreadable images load as empty (e.g. no twin → welcome screen), never an error.
     await expect(anna.ui.getByText('Opening your fitting room…'), name).toBeHidden();
-    await expect(anna.ui.getByText(/Step in with the demo persona|Drop any screenshot/), name).toBeVisible();
+    await expect(anna.ui.getByText(/Try it with our model|Drop any screenshot/), name).toBeVisible();
     await expect(anna.ui.getByText('could not load', { exact: false }), name).toHaveCount(0);
   }
 });
@@ -137,12 +146,13 @@ test('host without large-value storage: photos live for the session only', async
   expect(warned.some((w) => w.includes('image persistence unavailable'))).toBe(true);
 
   // Later saves skip images straight away.
+  await tab(anna, YOU);
   await anna.ui.getByRole('button', { name: 'the office' }).click();
   await hide(anna);
   await expect.poll(() => (host.storage.get('state/anywear') as any)?.state?.occasion).toBe('the office');
 
   await anna.reopen();
-  await expect(anna.ui.getByRole('button', { name: 'Step in with the demo persona' })).toBeVisible();
+  await expect(anna.ui.getByRole('button', { name: 'Try it with our model' })).toBeVisible();
 });
 
 test('failed saves and storage clean-up never break the App', async ({ anna, host }) => {
@@ -169,6 +179,7 @@ test('failed saves and storage clean-up never break the App', async ({ anna, hos
   host.storage.set('img/orphan.0', 'data');
 
   await enterStudio(anna);
+  await tab(anna, YOU);
   // The debounced save (timer path) is refused first.
   await expect.poll(() => warned.filter((w) => w.includes('persist failed')).length).toBe(1);
   const saveOccasion = async (occasion: string) => {
@@ -189,7 +200,7 @@ test('failed saves and storage clean-up never break the App', async ({ anna, hos
   await anna.ui.getByRole('button', { name: /Click again to clear/ }).click();
   await hide(anna);
   await expect.poll(() => host.storage.has('img/orphan')).toBe(false);
-  expect(host.storage.has('img/orphan.0')).toBe(false);
+  await expect.poll(() => host.storage.has('img/orphan.0')).toBe(false);
 });
 
 test('closing while the skin brief is written: reopen offers Retry, not a stuck spinner', async ({ anna, host }) => {
@@ -200,12 +211,14 @@ test('closing while the skin brief is written: reopen offers Retry, not a stuck 
     await writing.wait();
     return llmText(JSON.stringify(BRIEF));
   };
-  await ui.getByRole('button', { name: 'Read my skin' }).click();
+  await tab(anna, YOU);
+  await ui.getByRole('button', { name: /^Read my skin( ·|$)/ }).click();
   await expect(ui.getByText("Writing today's brief…")).toBeVisible();
   // The save records the unfinished brief as failed (it can't resume after a close).
   await hide(anna);
   await expect.poll(() => (host.storage.get('state/anywear') as any)?.state?.skin?.briefStatus).toBe('error');
   await anna.reopen();
+  await tab(anna, YOU);
   await expect(ui.getByText('Redness', { exact: true })).toBeVisible();
   await expect(ui.getByText("Writing today's brief…")).toHaveCount(0);
   host.llm.brief = () => llmText(JSON.stringify(BRIEF));
